@@ -17,11 +17,13 @@ after host loss, or multi-region consensus.
 The bastion and hypervisors are on an administrator-managed flat network.
 Network reachability, routing, firewall policy, and the underlying bastion and
 hypervisor infrastructure are the infrastructure administrator's
-responsibility. CoreDNS is an assumed part of that infrastructure. Libvirtex
-manages the VM IP-to-name records in the administrator-designated CoreDNS
-zone, but does not provision or otherwise administer the CoreDNS service,
-network, or zone delegation. Libvirtex assumes that CCM and every HSM can
-reach each other over the configured authenticated control channel.
+responsibility. A CoreDNS instance on every hypervisor is an assumed part of
+that infrastructure. Libvirtex manages the VM IP-to-name records in the
+administrator-designated zone through a local CoreDNS Manager on each host and
+a central CoreDNS Manager that is authoritative for the record set. It does not
+provision or otherwise administer the CoreDNS service, network, or zone
+delegation. Libvirtex assumes that CCM, every HSM, and every local CoreDNS
+Manager can reach their authenticated control-plane peers.
 
 Provisioning KVM, libvirt, host networking, storage, and related hypervisor
 dependencies is out of scope at this stage. Ansible and Podman are also assumed
@@ -38,12 +40,16 @@ flowchart TB
 
   ccm --- postgres[("PostgreSQL<br/>(separate Podman container + local volume)")]
   ccm --> ipam["IPAM provider"]
-  ccm --> dns["CoreDNS Corefile record manager"]
+  ccm --> central_dns["Central CoreDNS Manager<br/>(CCM-supervised authoritative record set)"]
 
   ccm --> registry["libcluster / distributed Erlang<br/>/ shared request registry"]
   registry --> hsm["HypervisorSchedulerModule<br/>(one per hypervisor, Podman --network host)"]
+  central_dns <-->|"register; pushed snapshot/delta; acknowledgement"| local_dns["Local CoreDNS Manager<br/>(one per hypervisor)"]
+  local_dns --> local_coredns["Local CoreDNS<br/>Corefile + Corefile.hosts"]
 
-  hsm --> supervisor["DynamicSupervisor"]
+  hsm --> hsm_supervisor["HSM Supervisor<br/>(supervision tree)"]
+  hsm_supervisor -->|"supervises VM agents"| supervisor["DynamicSupervisor"]
+  hsm_supervisor -->|"supervises permanent child"| local_dns
   supervisor --> agent["VM Agent<br/>(one per managed VM)"]
   agent --> libvirt["libvirt local socket/API"]
   libvirt --> libvirtd["libvirtd"]
@@ -58,24 +64,23 @@ flowchart TB
 
   subgraph bastion["Bastion (Podman host network)"]
     ccm["CommandControlModule (CCM)"]
+    central_dns["Central CoreDNS Manager<br/>CCM-supervised authoritative VM record set"]
     postgres[("PostgreSQL<br/>operator data, audit history, workflows")]
     inventory["Versioned hypervisor inventory file<br/>read-only Podman volume"]
 
     api --> ccm
     inventory -->|"configured file path; authoritative replace"| ccm
     ccm -->|"persistence"| postgres
+    ccm -->|"supervises"| central_dns
+    central_dns -->|"durable DNS records, revisions, acknowledgements"| postgres
   end
 
   subgraph integrations["Infrastructure integrations"]
     ipam["IPAM adapter<br/>reserve / confirm / release / lookup"]
-    dns["DNSRecords adapter<br/>inject_vm_record / delete_vm_record"]
-    coredns["CoreDNS<br/>managed Corefile record section"]
-
-    dns -->|"validate, atomically update, reload"| coredns
   end
 
   ccm -->|"idempotent lease operations"| ipam
-  ccm -->|"idempotent VM DNS operations"| dns
+  ccm -->|"idempotent VM DNS intent"| central_dns
 
   subgraph cluster["Distributed Erlang cluster"]
     topology["libvirtex_cluster + libcluster<br/>TLS distribution, inventory-derived topology"]
@@ -90,28 +95,36 @@ flowchart TB
 
   subgraph hypervisor["Configured hypervisor (one HSM per host; Podman --network host)"]
     hsm["HypervisorSchedulerModule (HSM)"]
+    hsm_supervisor["HSM Supervisor<br/>supervision tree"]
     ledger[("Durable local reservation ledger<br/>atomic admission authority")]
     supervisor["DynamicSupervisor"]
     agent["VM Agent<br/>ensure / delete / reconcile"]
     libvirt["libvirt local socket/API"]
     libvirtd["libvirtd"]
     vm["Managed VM"]
+    local_dns["Local CoreDNS Manager<br/>HSM-supervised, revisioned record replica"]
+    coredns["Local CoreDNS<br/>Corefile + Corefile.hosts"]
 
     hsm -->|"atomic holds, commits, releases"| ledger
-    hsm --> supervisor --> agent --> libvirt --> libvirtd --> vm
+    hsm -->|"owns"| hsm_supervisor
+    hsm_supervisor -->|"supervises VM agents"| supervisor
+    hsm_supervisor -->|"supervises permanent child"| local_dns
+    supervisor --> agent --> libvirt --> libvirtd --> vm
     agent -->|"observed VM state"| hsm
+    local_dns -->|"validate, atomically install, reload"| coredns
   end
 
   hsm -->|"authenticate and self-register;<br/>heartbeat and reconciliation"| ccm
   hsm <-->|"requests, offers, placement and VM state"| registry
+  local_dns <-->|"mTLS: register; pushed snapshot / delta; apply acknowledgement"| central_dns
 
   ccm -->|"1. publish request"| registry
   registry -->|"2. eligible HSM makes held offer"| hsm
   ccm -->|"3. elect one offer; CommitReservation"| hsm
   ccm -->|"4. reserve address after commit"| ipam
   ccm -->|"5. EnsureVM with lease and reservation"| hsm
-  ccm -->|"6. publish DNS after VM confirmation"| dns
-  ccm -->|"7. delete DNS before address release"| dns
+  ccm -->|"6. publish DNS after VM confirmation"| central_dns
+  ccm -->|"7. delete DNS before address release"| central_dns
 ```
 
 `CommandControlModule` is the source of truth for the loaded inventory, VM
@@ -127,12 +140,12 @@ the HSM's atomic local reservation ledger is authoritative for a host.
 
 | Application | Responsibility | Must not own |
 | --- | --- | --- |
-| `command_control_module` | Phoenix UI/API, persistence, inventory, placement, workflow orchestration, audit events | libvirt calls or host-local accounting |
-| `hypervisor_scheduler_module` | admission checks, durable local reservations, HSM reconciliation, and a supervised VM Agent per managed VM | global placement or IPAM credentials |
+| `command_control_module` | Phoenix UI/API, persistence, inventory, placement, workflow orchestration, audit events, and supervision of the Central CoreDNS Manager | libvirt calls or host-local accounting |
+| `hypervisor_scheduler_module` | admission checks, durable local reservations, HSM reconciliation, a supervised VM Agent per managed VM, and supervision of the local CoreDNS Manager | global placement or IPAM credentials |
 | `libvirtex_core` | structs, state transitions, validation, behaviours, request/event schemas | database, transport, or provider implementations |
 | `libvirtex_cluster` | libcluster topology, node naming, Mnesia schema/tables, cluster event handling, and shared-registry interface | libvirt calls or host-local resource admission |
 | `libvirtex_ipam` | `IPAM` behaviour and adapters for reserve, confirm, release, lookup | placement decisions or VM creation |
-| `libvirtex_dns` | `DNSRecords` behaviour and adapters that inject/delete managed VM records in the CoreDNS Corefile | DNS service provisioning, zone delegation, or arbitrary Corefile configuration |
+| `libvirtex_dns` | Central CoreDNS Manager implementation that CCM supervises and Local CoreDNS Manager implementation that each HSM starts as a supervised child to reconcile its local `Corefile` and `Corefile.hosts` | placement decisions, DNS service provisioning, zone delegation, or arbitrary Corefile configuration |
 
 Start `libvirtex_core` as an independent app. Keep the IPAM and DNS apps
 independent when adapters are expected to be reusable or have their own
@@ -291,25 +304,77 @@ so retries cannot operate on the wrong guest.
 
 ## CoreDNS Record Management
 
-CCM owns the desired DNS record for every scheduled VM. Once an HSM confirms a
-VM and its IP lease, CCM creates or reconciles the VM's configured FQDN-to-IP
-mapping in CoreDNS. When a VM is retired, CCM removes that mapping before its
-address is released for reuse. The record operation is part of the durable VM
-workflow: it has an idempotency key, audit record, bounded retry, and explicit
-success or failure state. A failed CoreDNS update must leave the VM and lease
-intact for reconciliation rather than silently releasing an address that could
-still be published.
+CCM supervises the Central CoreDNS Manager, implemented by `libvirtex_dns`. It
+is the authoritative source of truth for the complete VM record set, its
+monotonically increasing revision, and each local manager's applied revision.
+CCM submits idempotent create, update, and delete intents after VM confirmation.
+The manager persists that authoritative state, including local-manager
+acknowledgements, in PostgreSQL. On startup it loads the complete record set,
+current revision, and acknowledgement state from PostgreSQL before accepting
+requests, then pushes a full revisioned snapshot to every connected,
+HSM-supervised Local CoreDNS Manager. DNS records, record-set revisions, and
+manager acknowledgements are transactional control-plane data covered by the
+normal PostgreSQL backup and recovery policy. The manager subsequently pushes
+revisioned deltas; it does not edit a hypervisor's files directly.
 
-`libvirtex_dns` defines a small `DNSRecords` behaviour, initially with
-idempotent `inject_vm_record` and `delete_vm_record` operations. Both accept
-the Libvirtex VM ID, FQDN, address, and zone; deletion also accepts the
-provider record reference when one exists. The implementation owns only a
-Libvirtex-managed section of the configured CoreDNS Corefile. It must preserve
-administrator-managed configuration, serialize concurrent Corefile updates,
-validate the resulting file with the CoreDNS binary, atomically install it,
-and trigger the configured safe CoreDNS reload mechanism. Reconciliation lists
-or derives the managed records and repairs drift without changing records
-outside that section.
+Each configured hypervisor's HSM starts one Local CoreDNS Manager as a
+permanent supervised child, separate from the `DynamicSupervisor` that owns VM
+Agents. During every process initialization, it authenticates and registers
+with the central manager, then waits for the central manager to push a full
+authoritative snapshot before it reports ready; it does not trust a previously
+applied local revision after a start or restart. Once initialized, it applies
+subsequent centrally pushed deltas in order and acknowledges the durably
+applied revision. It is the only Libvirtex component permitted to interface
+with that host's CoreDNS. The HSM reports the child's health and applied
+revision as part of host reconciliation; a host requiring DNS must not become
+placement-eligible until the child has completed that full initial sync. A
+child crash is restarted under HSM supervision and repeats the full-snapshot
+initialization sequence.
+
+The local manager owns a narrow, administrator-designated managed block in the
+host's `Corefile` and the contents of its `Corefile.hosts`. It ensures the
+managed block imports `Corefile.hosts`, renders all Libvirtex records into that
+hosts file, validates the staged `Corefile` and `Corefile.hosts` with the
+CoreDNS binary, atomically installs both files, and invokes the configured safe
+reload mechanism. It preserves every administrator-managed Corefile section,
+serializes local updates, and reconciles file drift back to the central
+revision. The infrastructure administrator remains responsible for deploying
+and operating each CoreDNS service, defining the zone and managed marker, and
+backing up its base configuration.
+
+Local managers are push-reactive, not independent record authorities. If the
+Central CoreDNS Manager is temporarily unavailable, a local manager preserves
+and continues serving its last successfully installed `Corefile` and
+`Corefile.hosts`; it makes no record changes, does not poll or fetch records,
+and reports its central-sync connection as unhealthy through the HSM. It
+reconnects with bounded backoff and, once registered again, waits for the
+central manager to push a new full snapshot. On Central Manager restart, after
+loading PostgreSQL state, it pushes a full snapshot to every connected local
+manager rather than relying on a local manager's previously acknowledged
+revision.
+
+The publish operation is part of the durable VM workflow: it has an idempotency
+key, audit record, bounded retry, and explicit central-record and local-sync
+state. A VM is considered DNS-published only when the central manager has
+committed its record and the policy-required local managers have acknowledged
+the revision. On deletion, CCM removes the record through the central manager
+before releasing the address. The central manager must wait for deletion
+acknowledgements from every currently configured local manager, then wait the
+configured DNS TTL before allowing address reuse. An unreachable manager keeps
+the lease in a retryable deleting state; an administrator may explicitly remove
+or replace that manager from inventory, but Libvirtex must not silently reuse
+an address that its last known local CoreDNS instance could still publish.
+While the Central Manager is unavailable, CCM retries DNS publish and deletion
+operations but must not mark a VM DNS-published or release an address. Hosts
+whose local-manager sync is unhealthy may continue reporting and reconciling
+existing VMs, but are ineligible for DNS-dependent placements until their
+manager has again applied a central snapshot.
+
+`LibvirtexCore.Behaviours.DNSRecords` remains the idempotent record-intent
+contract (`inject_vm_record/1` and `delete_vm_record/1`) used by CCM. Its
+`libvirtex_dns` implementation routes those intents to the Central CoreDNS
+Manager; local manager synchronization is internal to that application and is
+not a CCM-to-host filesystem API.
 
 ## Service Interfaces and Deployment
 
@@ -378,13 +443,16 @@ registered HSM becomes available for placement only after inventory validation
 and a healthy reconciliation report. Dynamically provisioning or enrolling
 unconfigured hypervisors is out of scope.
 
-CoreDNS access is configured as a distinct infrastructure integration with the
-least privilege needed to update the managed Corefile section and reload the
-service. Its credentials and Corefile path are supplied as runtime secrets and
-are never stored in `DNSRecord` or operation data. The infrastructure
-administrator owns CoreDNS availability, zone configuration, backups, and the
-initial managed-section marker; Libvirtex owns the contents between that
-marker for VM records.
+The Central CoreDNS Manager's PostgreSQL access and mutually authenticated
+client credentials are configured as control-plane settings and secrets. Each
+HSM receives only its local CoreDNS integration settings and credentials for
+its authenticated sync channel to the central manager:
+the `Corefile` and `Corefile.hosts` paths, CoreDNS validation and reload
+commands, managed-block marker, and least-privilege credentials needed to
+operate its local service. These settings and credentials are runtime secrets,
+never `DNSRecord` or operation data. The infrastructure administrator owns
+CoreDNS availability, zone configuration, backups, and the initial managed
+block; Libvirtex owns only the block and hosts-file contents it manages.
 
 ## Ansible Provisioning
 
@@ -430,10 +498,11 @@ and the initial IPAM provider before implementation.
 Implement the scheduler agent's libvirt observer, local reservation store,
 and reconciliation loop. Implement a minimal control API with PostgreSQL,
 static inventory, Mnesia registry, offer/election protocol, supervised VM
-Agents, and an in-memory/fake subnet-aware IPAM adapter. Prove concurrent
-offers, single CCM election, IP allocation from the elected HSM's subnet,
-idempotent retry, delete, CoreDNS record injection/deletion, and reservation
-expiry against a test hypervisor.
+Agents, an HSM-supervised fake Local CoreDNS Manager, and an in-memory/fake
+subnet-aware IPAM adapter. Prove concurrent offers, single CCM election, IP
+allocation from the elected HSM's subnet, idempotent retry, delete, CoreDNS
+central-record publication and local-manager apply/delete acknowledgements,
+and reservation expiry against a test hypervisor.
 This phase establishes the safety invariant: a host never accepts resources
 beyond its configured limits.
 
@@ -507,11 +576,13 @@ state machine.
 - Hard role-based affinity and anti-affinity rules are honored during both
   normal and IPAM-fallback election; an invalid alternate HSM is never chosen.
 - A successfully created VM has one recorded placement and one confirmed IPAM
-  lease, plus one managed CoreDNS mapping; failed workflows leave neither an
-  active reservation nor a leaked lease or DNS record.
-- Retiring a VM removes its CoreDNS mapping before its IP address becomes
-  available for a new lease; retry/reconciliation repairs failed or drifted
-  record updates without altering administrator-managed CoreDNS configuration.
+  lease, plus one centrally authoritative CoreDNS mapping applied by each
+  policy-required HSM-supervised Local CoreDNS Manager; failed workflows leave
+  neither an active reservation nor a leaked lease or DNS record.
+- Retiring a VM removes its CoreDNS mapping from the central manager and every
+  configured local manager before its IP address becomes available for a new
+  lease; retry/reconciliation repairs failed or drifted record updates without
+  altering administrator-managed CoreDNS configuration.
 - Scheduler and control-service restarts recover in-progress operations without
   duplicating a VM or consuming capacity twice.
 - An unreachable or draining hypervisor receives no new placements, while its

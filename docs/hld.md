@@ -28,10 +28,12 @@ as a general-purpose cloud or multi-region platform.
   CoreDNS record management are separate integrations. This allows the control
   plane to use the infrastructure chosen by an administrator without making
   it responsible for operating those services.
-- **CoreDNS records are system-managed.** Libvirtex owns VM name-to-address
-  mappings in a designated managed portion of the CoreDNS configuration. It
-  adds a mapping after a VM is available and removes it before that VM's
-  address can be reused.
+- **Authoritative DNS with local serving.** CCM supervises the Central CoreDNS
+  Manager, which owns the authoritative VM record set. Every HSM supervises
+  one Local CoreDNS Manager child, which safely reconciles that host's Corefile
+  and `Corefile.hosts` from revisioned central updates. A mapping is added
+  after a VM is available and removed from all configured local managers before
+  its address can be reused.
 
 ## Major Components
 
@@ -43,7 +45,8 @@ as a general-purpose cloud or multi-region platform.
 | VM Agent | Create, observe, reconcile, and retire one VM on its assigned host. |
 | Inventory file | Defines the known hypervisors that CCM may accept and schedule onto. |
 | IPAM | Allocates and releases VM addresses. |
-| CoreDNS | Publishes and removes the DNS mappings for managed VM addresses. |
+| Central CoreDNS Manager | CCM-supervised process that loads the authoritative managed VM record set, revision, and acknowledgements from PostgreSQL at startup, then pushes updates. |
+| Local CoreDNS Manager | An HSM-supervised child that registers at every initialization, waits for a pushed full central snapshot, and applies it to one host's CoreDNS `Corefile` and `Corefile.hosts`. |
 
 ## VM Journey
 
@@ -51,21 +54,30 @@ as a general-purpose cloud or multi-region platform.
 2. CCM finds a suitable registered HSM and asks it to reserve capacity.
 3. After the host accepts the reservation, CCM obtains an IP address from IPAM.
 4. The selected HSM creates and monitors the VM.
-5. Once the VM is confirmed, CCM publishes its DNS mapping in CoreDNS.
-6. When the VM is retired, CCM removes the DNS mapping, retires the VM, and
-   releases the address and host capacity.
+5. Once the VM is confirmed, CCM commits its DNS mapping through the Central
+   CoreDNS Manager, which distributes it to Local CoreDNS Manager children.
+6. When the VM is retired, CCM removes the mapping through the central manager,
+   waits for the required local deletion acknowledgements, then releases the
+   address and host capacity.
 
 If a step cannot complete, Libvirtex keeps enough workflow state to retry or
 clean up safely. It does not silently reuse capacity or an address that may
 still belong to a VM.
 
+If the Central CoreDNS Manager is temporarily unavailable, Local CoreDNS
+Managers continue serving their last applied configuration but make no local
+record decisions or pull updates. They reconnect and wait for a full snapshot
+push after the central manager restores its PostgreSQL state. CCM retries DNS
+work and does not publish a VM or release its address until the required
+central and local acknowledgements are present.
+
 ## System Boundaries
 
 Libvirtex manages VM scheduling, lifecycle coordination, IP-address leases,
-and the VM-record portion of CoreDNS. The infrastructure administrator remains
-responsible for the hypervisors, libvirt installation, networking, routing,
-firewalls, CoreDNS service availability, storage, backups, and deployment
-environment.
+and the VM-record portion of the CoreDNS configuration on each hypervisor. The
+infrastructure administrator remains responsible for the hypervisors, libvirt
+installation, networking, routing, firewalls, each CoreDNS service's
+availability, base configuration, storage, backups, and deployment environment.
 
 The system intentionally does not provide live migration, distributed storage
 management, automatic rescheduling after host loss, dynamic hypervisor
