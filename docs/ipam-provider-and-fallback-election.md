@@ -1,4 +1,4 @@
-# IPAM Fallback Election Plan
+# IPAM Provider and Fallback Election Plan
 
 ## Goal
 
@@ -7,17 +7,52 @@ range is exhausted, CCM must select another eligible HSM on a different subnet
 without duplicating a VM, leaking an address, or holding capacity indefinitely.
 CCM remains the sole authority that elects an offer.
 
+## Module boundary
+
+Implement IPAM as the independent umbrella application
+`apps/libvirtex_ipam`. It depends on `libvirtex_core` and owns the configured
+provider adapters, provider-specific dependencies, and runtime provider
+configuration. A configured facade selects and delegates to the active adapter.
+
+The module must not make placement decisions, create VMs, persist CCM workflow
+state, or receive provider credentials on an HSM. CCM is the only consumer of
+the adapter during VM lifecycle orchestration. It persists `IPLease`,
+`IPAMAttempt`, retries, and compensating operations; the IPAM module returns
+provider results only.
+
+`LibvirtexCore.Behaviours.IPAM` is the shared, stable provider contract:
+
+- `reserve/1` accepts a VM request ID, elected hypervisor ID, subnet ID, and
+  stable idempotency key, and returns an `IPLease`.
+- `confirm/1` verifies a provider lease after provisioning or recovery.
+- `release/1` idempotently returns a provider lease to the address pool.
+- `lookup/1` retrieves a lease by its provider reference for reconciliation.
+
+Adapters return `LibvirtexCore.Error` values and must classify true pool
+exhaustion as `:subnet_exhausted`, distinctly from retryable `:unavailable`,
+`:timeout`, and `:provider` failures. Authentication and validation failures
+are terminal. `IPLease.provider_ref` is the only provider identifier
+stored in Libvirtex records; provider credentials are runtime secrets and are
+never persisted or sent to an HSM.
+
 ## Phase 1 — Model and contracts
 
 Add `ipam_subnet_id` to `Hypervisor`, `Placement`, and `IPLease`. Extend
 `SchedulingRequest` with a generation, IPAM attempt count, excluded subnet IDs,
 and a bounded fallback limit. Add `IPAMAttempt` with the elected HSM, subnet,
 idempotency key, timestamp, and normalized outcome:
-`allocated`, `subnet_exhausted`, `transient`, `unauthorized`, or `invalid`.
+`allocated`, `subnet_exhausted`, `transient`, `authentication`, or `validation`.
 
-Extend the IPAM behaviour with `allocate(subnet_id, request_id, options)`. Its
-provider adapter must classify a true address-pool exhaustion separately from
-retriable provider failures. Add unit and contract tests for this mapping.
+Keep `LibvirtexCore.Behaviours.IPAM` as the sole provider interface; do not add
+an `allocate/3` interface. `reserve/1` is the idempotent allocation operation
+and takes the elected subnet in its request map. Add a fake, subnet-aware
+adapter with independently exhaustible subnets, then define contract tests that
+every real adapter must pass for `reserve/1`, `confirm/1`, `release/1`, and
+`lookup/1`, including error classification and idempotency.
+
+Implement the first production adapter only after its target IPAM system is
+chosen. Isolate its HTTP/client dependencies and provider response mapping in
+that adapter so changing providers requires no CCM or HSM change.
 
 ## Phase 2 — Election state machine
 
@@ -36,20 +71,21 @@ exclusions and collect new offers. Release every hold when the request reaches
 
 ## Phase 3 — Workflow and recovery
 
-Wire fallback into the CCM operation worker. Allocate addresses idempotently by
+Wire fallback into the CCM operation worker. Reserve addresses idempotently by
 request generation and selected subnet. On crash or restart, replay the Mnesia
 request and operation records: if a lease exists, continue with that placement;
 if an exhaustion attempt is recorded, resume only eligible fallback election;
-if outcome is unknown, query IPAM by idempotency key before retrying.
+if the reserve outcome is unknown, retry `reserve/1` with the same idempotency
+key and use `lookup/1` when a provider reference has been recorded.
 
 Apply bounded exponential backoff to `transient` outcomes. Fail immediately on
-authorization or invalid-request outcomes, and fail as `failed_ipam_capacity`
+authentication or validation outcomes, and fail as `failed_ipam_capacity`
 after the configured fallback limit or after all eligible subnets are exhausted.
 Emit an audit event for every election, release, attempt, and final outcome.
 
 ## Phase 4 — Tests and observability
 
-Build a fake IPAM adapter with independently exhaustible subnets. Cover:
+Cover the following with the fake adapter and every adapter's contract suite:
 
 - Two offers on different subnets; first election exhausts and CCM elects the
   second HSM.
@@ -63,6 +99,10 @@ Build a fake IPAM adapter with independently exhaustible subnets. Cover:
   libvirt domain exist.
 - CCM restart between IPAM failure, reservation release, and re-election.
 - Duplicate IPAM callbacks and delayed HSM replies; no duplicate lease or VM.
+- Repeated `reserve/1` calls with the same idempotency key return the same
+  lease, and repeated `release/1` calls are safe.
+- Provider responses map to the correct retryable, terminal, and
+  `subnet_exhausted` error categories.
 
 Expose counters for allocation attempts, exhausted subnets, fallback elections,
 fallback success/failure, reservation-release latency, and requests exhausted

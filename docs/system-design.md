@@ -273,7 +273,7 @@ offer. Do not globally drain a hypervisor merely because its subnet is full: it
 may still host IP-less or different-network workloads. Transient, provider, and
 authentication IPAM failures use retry/backoff and do not trigger a different
 HSM election. The implementation plan and test matrix are in
-[IPAM fallback election](ipam-fallback-election.md).
+[IPAM provider and fallback election](ipam-provider-and-fallback-election.md).
 
 The provisional local hold is required: the shared registry prevents competing
 work from being invisible, while only the HSM can prevent two simultaneous

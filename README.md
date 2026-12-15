@@ -27,8 +27,9 @@ anti-affinity placement rules.
 
 See [the system design and delivery plan](docs/system-design.md) for component
 boundaries, workflows, failure handling, and phased implementation.
-The [IPAM fallback-election plan](docs/ipam-fallback-election.md) details how
-CCM retries placement on a different HSM when an elected subnet is exhausted.
+The [IPAM provider and fallback-election plan](docs/ipam-provider-and-fallback-election.md)
+defines the provider boundary and how CCM retries placement on a different HSM
+when an elected subnet is exhausted.
 Deployment roles, inventory layout, secret handling, and rollout checks are
 defined in [the Ansible provisioning design](docs/ansible-provisioning.md).
 
