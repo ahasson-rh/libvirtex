@@ -31,23 +31,23 @@ install or configure the host virtualization stack.
 
 ## Architecture
 
-```text
-Operator / automation
-        |
- Phoenix UI + REST API
-        |
-CommandControlModule (Podman on bastion) ---- PostgreSQL (separate Podman container + local volume)
-   |        |       \
-   |        |        \-- IPAM provider
-   |        +----------- CoreDNS Corefile record manager
-   |
- libcluster / distributed Erlang / shared request registry
-   |
-HypervisorSchedulerModule (one per hypervisor, Podman --network host)
-   |
-DynamicSupervisor -> VM Agent (one per managed VM) -> libvirt local socket/API
-                                                   |
-                                                libvirtd ---- VMs
+```mermaid
+flowchart TB
+  operator["Operator / automation"] --> api["Phoenix UI + REST API"]
+  api --> ccm["CommandControlModule<br/>(Podman on bastion)"]
+
+  ccm --- postgres[("PostgreSQL<br/>(separate Podman container + local volume)")]
+  ccm --> ipam["IPAM provider"]
+  ccm --> dns["CoreDNS Corefile record manager"]
+
+  ccm --> registry["libcluster / distributed Erlang<br/>/ shared request registry"]
+  registry --> hsm["HypervisorSchedulerModule<br/>(one per hypervisor, Podman --network host)"]
+
+  hsm --> supervisor["DynamicSupervisor"]
+  supervisor --> agent["VM Agent<br/>(one per managed VM)"]
+  agent --> libvirt["libvirt local socket/API"]
+  libvirt --> libvirtd["libvirtd"]
+  libvirtd --- vms["VMs"]
 ```
 
 ### Comprehensive Design Diagram
