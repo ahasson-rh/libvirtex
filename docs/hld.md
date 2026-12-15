@@ -24,6 +24,10 @@ as a general-purpose cloud or multi-region platform.
 - **Explicit VM lifecycle.** VM creation, deletion, address management, and
   DNS updates are treated as one recoverable workflow with clear states and
   audit history.
+- **Persisted deterministic layouts.** CCM can dynamically generate and store
+  immutable VM-to-hypervisor layout plans for an environment. Deployments load
+  a stored plan by default; each environment has at most one deployed active
+  plan, while retaining any number of inactive plans for later redeployment.
 - **Infrastructure integrations behind interfaces.** IP address management and
   CoreDNS record management are separate integrations. This allows the control
   plane to use the infrastructure chosen by an administrator without making
@@ -40,7 +44,7 @@ as a general-purpose cloud or multi-region platform.
 | Component | High-level responsibility |
 | --- | --- |
 | Operator UI and API | Accept VM and fleet-management requests and expose their progress. |
-| Command Control Module | Own the loaded inventory, desired VM state, placement decisions, workflow progress, and audit trail. |
+| Command Control Module | Own the loaded inventory, desired VM state, PostgreSQL-backed layout plans, placement decisions, workflow progress, and audit trail. |
 | Hypervisor Scheduler Module | Register the host, enforce its local resource limits, and supervise its managed VMs. |
 | VM Agent | Create, observe, reconcile, and retire one VM on its assigned host. |
 | Inventory file | Defines the known hypervisors that CCM may accept and schedule onto. |
@@ -70,6 +74,26 @@ record decisions or pull updates. They reconnect and wait for a full snapshot
 push after the central manager restores its PostgreSQL state. CCM retries DNS
 work and does not publish a VM or release its address until the required
 central and local acknowledgements are present.
+
+## Deterministic Environment Layouts
+
+An environment can have multiple immutable, PostgreSQL-backed VM layout plans.
+Each plan captures complete VM specifications and the selected hypervisor for
+every logical VM, plus the inventory/planner revision used to create it. CCM can
+generate an initial plan dynamically, but deployment loads an existing plan by
+default and does not silently re-place VMs on different hosts.
+
+Plans may use dynamic networking or fully static networking. A static entry
+persists an IPAM-backed address reservation and its desired FQDN with the
+plan; the address remains reserved while that plan is retained, but CoreDNS
+publishes it only after its VM is deployed and confirmed.
+
+Only one plan per environment may be deployed and active. Switching plans is a
+serialized redeployment: CCM retires the active plan's VMs, then deploys the
+selected stored plan. Deleting an environment tears down its VMs but retains
+its plans unless plan deletion is explicitly requested. HSM admission remains
+authoritative at deployment time; if a planned host cannot accept its VM, CCM
+does not choose a different host automatically.
 
 ## System Boundaries
 

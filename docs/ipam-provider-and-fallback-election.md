@@ -35,6 +35,26 @@ are terminal. `IPLease.provider_ref` is the only provider identifier
 stored in Libvirtex records; provider credentials are runtime secrets and are
 never persisted or sent to an HSM.
 
+## Static-network layout reservations
+
+Extend the `reserve/1` request map, without adding a new IPAM operation, with
+an optional requested address and reservation purpose (`:vm` or
+`:layout_plan`). Static VM layout plans use `reservation_purpose: :layout_plan`.
+After deterministic host/subnet selection, CCM may supply a requested address
+or let IPAM choose one, then persists the returned provider reference and
+address as a `PlanAddressReservation`. The reservation remains held for the
+lifetime of the retained plan; it is confirmed for the planned VM at deployment
+and released only when the plan is explicitly deleted after its VM and DNS
+record are absent.
+
+An adapter must honor an accepted requested address exactly. If that address is
+unavailable, outside the selected subnet, or unsupported by the provider, it
+returns a classified validation or conflict error; CCM must not silently choose
+a different address for a static layout. Static plan creation compensates every
+address reservation if any entry cannot be reserved. Inactive retained plans
+therefore consume their static addresses by design, while dynamic-network plans
+continue to allocate addresses only at deployment time.
+
 ## Phase 1 — Model and contracts
 
 Add `ipam_subnet_id` to `Hypervisor`, `Placement`, and `IPLease`. Extend
@@ -48,7 +68,9 @@ an `allocate/3` interface. `reserve/1` is the idempotent allocation operation
 and takes the elected subnet in its request map. Add a fake, subnet-aware
 adapter with independently exhaustible subnets, then define contract tests that
 every real adapter must pass for `reserve/1`, `confirm/1`, `release/1`, and
-`lookup/1`, including error classification and idempotency.
+`lookup/1`, including error classification and idempotency. Add static-network
+contract cases for exact requested-address allocation, plan-address retention,
+and release only after plan deletion.
 
 Implement the first production adapter only after its target IPAM system is
 chosen. Isolate its HTTP/client dependencies and provider response mapping in

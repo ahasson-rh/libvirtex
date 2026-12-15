@@ -8,6 +8,11 @@ Control Module (CCM) before it is eligible for placement. The system tracks
 allocatable RAM and vCPUs, manages an IPAM lease per VM, and gives operators a
 central web/API control plane.
 
+For deterministic infrastructure deployments, CCM can also generate, persist,
+load, and activate named VM layout plans. A plan captures the intended VM to
+hypervisor placement for an environment; plan execution follows those captured
+placements rather than making fresh placement choices.
+
 The system is deliberately kept lightweight, not a general cluster orchestrator:
 there is no VM live migration, distributed storage management, automatic VM rescheduling
 after host loss, or multi-region consensus. 
@@ -38,7 +43,7 @@ flowchart TB
   operator["Operator / automation"] --> api["Phoenix UI + REST API"]
   api --> ccm["CommandControlModule<br/>(Podman on bastion)"]
 
-  ccm --- postgres[("PostgreSQL<br/>(separate Podman container + local volume)")]
+  ccm --- postgres[("PostgreSQL<br/>workflows, audit, layout plans")]
   ccm --> ipam["IPAM provider"]
   ccm --> central_dns["Central CoreDNS Manager<br/>(CCM-supervised authoritative record set)"]
 
@@ -65,12 +70,12 @@ flowchart TB
   subgraph bastion["Bastion (Podman host network)"]
     ccm["CommandControlModule (CCM)"]
     central_dns["Central CoreDNS Manager<br/>CCM-supervised authoritative VM record set"]
-    postgres[("PostgreSQL<br/>operator data, audit history, workflows")]
+    postgres[("PostgreSQL<br/>operator data, audit history, workflows, layout plans")]
     inventory["Versioned hypervisor inventory file<br/>read-only Podman volume"]
 
     api --> ccm
     inventory -->|"configured file path; authoritative replace"| ccm
-    ccm -->|"persistence"| postgres
+    ccm -->|"persistence: workflows, audit, layout plans"| postgres
     ccm -->|"supervises"| central_dns
     central_dns -->|"durable DNS records, revisions, acknowledgements"| postgres
   end
@@ -128,8 +133,9 @@ flowchart TB
 ```
 
 `CommandControlModule` is the source of truth for the loaded inventory, VM
-desired state, workflow progress, placements, and IPAM lease references. CCM
-receives the authoritative inventory-file path as configuration. Each
+desired state, persisted layout plans and their active deployment, workflow
+progress, placements, and IPAM lease references. CCM receives the authoritative
+inventory-file path as configuration. Each
 `HypervisorSchedulerModule` is authoritative only for whether its host can
 honor a reservation and for observed local VM state. HSM continuously reports
 reservation and observed-resource changes; CCM maintains the fleet-wide tracker
@@ -140,7 +146,7 @@ the HSM's atomic local reservation ledger is authoritative for a host.
 
 | Application | Responsibility | Must not own |
 | --- | --- | --- |
-| `command_control_module` | Phoenix UI/API, persistence, inventory, placement, workflow orchestration, audit events, and supervision of the Central CoreDNS Manager | libvirt calls or host-local accounting |
+| `command_control_module` | Phoenix UI/API, PostgreSQL persistence, inventory, layout-plan generation/loading/activation, placement, workflow orchestration, audit events, and supervision of the Central CoreDNS Manager | libvirt calls or host-local accounting |
 | `hypervisor_scheduler_module` | admission checks, durable local reservations, HSM reconciliation, a supervised VM Agent per managed VM, and supervision of the local CoreDNS Manager | global placement or IPAM credentials |
 | `libvirtex_core` | structs, state transitions, validation, behaviours, request/event schemas | database, transport, or provider implementations |
 | `libvirtex_cluster` | libcluster topology, node naming, Mnesia schema/tables, cluster event handling, and shared-registry interface | libvirt calls or host-local resource admission |
@@ -168,6 +174,25 @@ Persist immutable IDs and explicit state transitions. Core records are:
   specification, VM role (`master`, `worker`, or `infra`), workload ID,
   required/preferred host labels, workload-affinity or anti-affinity rules,
   desired state (`running` or `absent`), and lifecycle state.
+- `Environment`: a named infrastructure deployment and its lifecycle state. It
+  has zero or more stored plans and at most one deployed active plan.
+- `VMLayoutPlan`: an immutable, named, versioned plan for one environment. It
+  records its generation inputs, inventory revision/hash, planner version,
+  status, and a stable content hash. Plans are PostgreSQL records, not Mnesia
+  scheduling entries.
+- `VMLayoutEntry`: one logical VM in a `VMLayoutPlan`: its stable logical VM
+  ID, complete VM specification, required topology constraints, and the
+  selected hypervisor ID/subnet. It also declares either dynamic networking or
+  a static-network assignment containing the reserved address, prefix/network,
+  desired FQDN, and plan-address-reservation reference. It captures intended
+  placement, not a live VM lease, DNS publication, or VM observation.
+- `PlanAddressReservation`: a PostgreSQL-tracked, IPAM-backed reservation held
+  for a static-network layout entry. It records the provider reference,
+  address/prefix/network, subnet, plan and entry IDs, state, and idempotency
+  key. It is distinct from the `IPLease` confirmed for a deployed VM.
+- `PlanDeployment`: the durable environment-to-plan activation operation,
+  including desired/observed deployment state, transition phase, timestamps,
+  and failure details. A partial deployment never makes a second plan active.
 - `SchedulingRequest`: an immutable request generation in the distributed
   shared registry, offer deadline, eligible-affinity rules, offers, IPAM
   attempt count, and subnets excluded for this generation.
@@ -201,6 +226,78 @@ the DNS record, reservation, and unconfirmed lease as applicable. Deletion is
 and records a retryable operation if removal cannot yet be confirmed. A running
 VM whose agent disappears becomes `unknown`, not immediately deleted.
 
+## Deterministic VM Layout Plans
+
+An `Environment` is a named, independently deployable set of logical VMs. A
+`VMLayoutPlan` is its immutable desired layout: it maps every logical VM to one
+specific configured hypervisor, while retaining the complete VM specification,
+role, workload rules, and the inventory/planner revision used to create that
+mapping. A plan is an intent snapshot, not a claim on host capacity. HSMs still
+make the final atomic admission decision at deployment time.
+
+CCM can generate an initial plan dynamically from an environment definition.
+The planner evaluates the complete requested VM set against one inventory
+revision, topology rules, configured limits, and a deterministic ordering and
+hypervisor-ID tie-breaker. It writes a new immutable plan only if every entry
+has a valid target. For a dynamic-network plan, generation does not create VMs,
+reservations, leases, or DNS records. For a static-network plan, after selecting
+each entry's hypervisor/subnet, CCM idempotently asks IPAM to allocate or
+reserve its plan address and persists a `PlanAddressReservation`; it compensates
+all reservations if the complete plan cannot be created. Editing a plan creates
+a new plan version rather than mutating a stored plan, making generated layouts
+reproducible and auditable.
+
+Static networking makes the complete host, address, and name layout
+deterministic. A static entry stores its IPAM-assigned address (or an explicitly
+requested address when the provider supports it) and desired FQDN in the plan.
+Its IPAM reservation remains held while the plan is retained, including while
+the plan is inactive, so another deployment cannot receive that address. The
+Central CoreDNS Manager does not publish a plan-only record: CCM publishes the
+planned FQDN-to-address mapping only after the corresponding VM is confirmed
+during deployment, and removes it before a deployed address is released.
+
+Plans are durable PostgreSQL data and multiple plans may be stored for every
+environment. Plan creation, listing, inspection, validation, activation, and
+explicit deletion are control-plane API/UI operations. A deployment request
+loads an existing stored plan by default: it uses the environment's selected
+active plan, or an explicitly named stored plan when supplied. CCM only
+generates a plan when requested explicitly, or as the first bootstrap action
+for an environment with no stored plan. It must not silently replace a loaded
+plan with a newly elected layout.
+
+Each environment has at most one deployed active plan. Before activation, CCM
+validates the plan against the current inventory: every planned hypervisor must
+still exist and be enabled, the VM specification must remain valid, and the
+plan's placement must still satisfy hard topology constraints. It then creates
+a durable `PlanDeployment` workflow and asks only each entry's planned HSM to
+reserve and create that VM. No alternate HSM is elected for a planned VM;
+capacity, host-health, or subnet failure leaves the deployment failed or
+degraded for operator action, plan repair, or explicit regeneration. This
+preserves deterministic placement. A static-network entry promotes or confirms
+its existing plan-address reservation as the VM's lease; it must never request
+a different address at deployment. A dynamic-network entry performs the normal
+deployment-time IPAM allocation.
+
+Switching plans is an environment redeployment operation. CCM serializes it per
+environment, marks the current deployment as `switching`, retires the current
+plan's VMs through the normal DNS-before-address-release workflow, and only
+then deploys the selected plan. During the transition no plan is active; once
+all selected-plan entries are confirmed, CCM atomically marks that plan active.
+This avoids two plans being deployed simultaneously, at the cost of a planned
+redeployment window. A failed switch leaves the environment undeployed or
+degraded; rollback is an explicit redeployment of a stored previous plan, not
+an implicit second active plan.
+
+Deleting an environment tears down its active deployment by default but retains
+its stored plans, including their immutable placement history, for later load
+and redeployment. A caller may request `delete_plans: true` to permanently
+remove all plans associated with the environment after teardown; individual
+inactive plans may also be deleted explicitly. CCM must reject deletion of a
+plan that is active, switching, or otherwise has an in-progress deployment.
+Deleting a static-network plan releases its plan-address reservations only
+after its VMs are absent and DNS records removed. Plan retention, address
+reservation release, and plan deletion are separately audited operations.
+
 ## VM Roles and Placement Topology
 
 Every VM has exactly one role: `master`, `worker`, or `infra`. A request also
@@ -231,8 +328,8 @@ messages without a separate per-agent HTTP API. `libvirtex_cluster` defines
 Mnesia tables for VM requests, offers, placements, VM records, and hypervisor
 reports; these records are written transactionally and replicated with
 `disc_copies` on participating nodes. PostgreSQL remains CCM's relational store
-for operator/audit data and durable workflow history, not the scheduling
-registry.
+for operator/audit data, durable workflow history, and environment/layout-plan
+state, not the scheduling registry.
 
 Mnesia provides shared state, but it is neither a replacement for an HSM's
 local admission ledger nor a safe reason to schedule during a partition. CCM
@@ -514,6 +611,13 @@ host drain, and failure dashboards. Test duplicate and delayed messages,
 control-service restart at each workflow step, IPAM failure compensation,
 network partition/rejoin, and agent restart recovery.
 
+Add PostgreSQL-backed environments and immutable VM layout plans. Implement
+deterministic plan generation, plan inspection/loading, single-active-plan
+deployment, explicit plan switching, and environment deletion that retains
+plans by default. Test restart recovery during plan deployment/switching,
+rejection of a stale or unavailable planned host, explicit rollback to a
+stored plan, and rejection of overlapping active-plan deployments.
+
 ### Phase 3 — VM roles and workload topology
 
 Add the `master`, `worker`, and `infra` role model, workload IDs, selector-based
@@ -587,3 +691,10 @@ state machine.
   duplicating a VM or consuming capacity twice.
 - An unreachable or draining hypervisor receives no new placements, while its
   existing VMs remain visible as `unknown` or observed until recovered.
+- An environment may retain multiple immutable PostgreSQL layout plans, but
+  only one plan is deployed and active at a time.
+- A deployment loads its stored plan by default; CCM never silently changes a
+  planned VM's hypervisor. An unavailable planned host fails or degrades that
+  deployment until an operator repairs or explicitly regenerates the plan.
+- Deleting an environment removes its deployed VMs while retaining its plans
+  unless the caller explicitly requests plan deletion.
