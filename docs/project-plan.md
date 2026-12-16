@@ -52,8 +52,8 @@ tests; meeting the percentage is not by itself an acceptance criterion.
 - [x] Root Mix umbrella configuration and formatting configuration exist.
 - [x] No CCM, HSM, cluster, IPAM, DNS, provisioner, PostgreSQL schema, or
   Ansible implementation is present yet. Validated 2026-12-16: only
-  `libvirtex_core` exists; `mix format --check-formatted`, `mix compile`, and
-  `mix test` passed (8 tests).
+  `libvirtex_core` exists; `mix format --check-formatted`,
+  `mix compile --warnings-as-errors`, and `mix test` passed (8 tests).
 
 ## Phase 0 — Project Foundation and Decisions
 
@@ -64,10 +64,13 @@ every application.
   in CI and local developer setup.
 - [ ] P0.2 Configure a coverage tool and CI gate that report line coverage for
   every umbrella application and the umbrella overall, failing below 80%.
-- [ ] P0.3 Add CI jobs for `mix format --check-formatted`, `mix compile`,
-  `mix test`, and the coverage gate across the umbrella.
-- [ ] P0.4 Add Dialyzer only after the core types and public APIs stabilize;
-  document the PLT/cache strategy in CI.
+- [ ] P0.3 Add CI jobs for `mix format --check-formatted`,
+  `mix compile --warnings-as-errors`, `mix test`, and the coverage gate across
+  the umbrella. Run the same compiler command during local validation; any
+  compiler warning, including a verified type violation, fails the build.
+- [ ] P0.4 Periodically review compiler type warnings and type-inference
+  performance as the core types and public APIs evolve. Do not add Dialyzer or
+  PLT/cache work to the delivery roadmap.
 - [ ] P0.5 Decide and record the PostgreSQL access layer, migration tool, and
   naming conventions for schemas, migrations, and IDs.
 - [ ] P0.6 Decide and record the initial IPAM provider, its exact-address

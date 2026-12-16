@@ -586,9 +586,14 @@ operation, reservation, and hypervisor IDs.
 
 Create `libvirtex_core`, define domain structs, state transitions, behaviours,
 error taxonomy, and ExUnit contract tests. Add CI for `mix format
---check-formatted`, compile, test, and Dialyzer once types stabilize. Decide
-the database schema, TLS-distribution configuration, libvirt connection method,
-and the initial IPAM provider before implementation.
+--check-formatted`, `mix compile --warnings-as-errors`, test, and the coverage
+gate. Treat compiler warnings, including verified type violations, as release
+blocking; periodically review type warnings and inference performance as the
+codebase evolves. Keep `@type`, `@spec`, and behaviours as public-contract and
+provider-interface documentation, rather than compiler-enforced set-theoretic
+function signatures. Decide the database schema, TLS-distribution
+configuration, libvirt connection method, and the initial IPAM provider before
+implementation.
 
 ### Phase 1 — Single-host vertical slice
 
