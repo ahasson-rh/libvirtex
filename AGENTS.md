@@ -45,8 +45,10 @@ Add ExUnit tests alongside every new application under
 `apps/<app_name>/test/`, with files ending in `_test.exs`. Name test modules
 after the unit under test, such as `Libvirtex.ConnectionTest`. Cover normal
 behavior, validation or error paths, and regressions. Run `mix test` and the
-format check locally before opening a pull request. No coverage threshold is
-currently configured.
+format check locally before opening a pull request. Maintain at least 80% line
+coverage for each umbrella application and the umbrella overall; CI must report
+coverage and fail below either threshold. Exclude generated or untestable
+integration code only through a documented, reviewed configuration entry.
 
 ## Commit & Pull Request Guidelines
 
