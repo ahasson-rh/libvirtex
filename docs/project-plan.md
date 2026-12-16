@@ -50,8 +50,10 @@ tests; meeting the percentage is not by itself an acceptance criterion.
   structs, lifecycle validation, error taxonomy, provider behaviours, and
   ExUnit tests.
 - [x] Root Mix umbrella configuration and formatting configuration exist.
-- [ ] No CCM, HSM, cluster, IPAM, DNS, provisioner, PostgreSQL schema, or
-  Ansible implementation is present yet.
+- [x] No CCM, HSM, cluster, IPAM, DNS, provisioner, PostgreSQL schema, or
+  Ansible implementation is present yet. Validated 2026-12-16: only
+  `libvirtex_core` exists; `mix format --check-formatted`, `mix compile`, and
+  `mix test` passed (8 tests).
 
 ## Phase 0 — Project Foundation and Decisions
 
