@@ -43,6 +43,7 @@ tests; meeting the percentage is not by itself an acceptance criterion.
 - [High-level design](hld.md)
 - [IPAM provider and fallback-election plan](ipam-provider-and-fallback-election.md)
 - [Ansible provisioning design](ansible-provisioning.md)
+- [PostgreSQL persistence conventions ADR](adr/0001-postgresql-persistence-conventions.md)
 
 ## Current Baseline
 
@@ -74,10 +75,11 @@ every application.
 - [ ] P0.4 Periodically review compiler type warnings and type-inference
   performance as the core types and public APIs evolve. Do not add Dialyzer or
   PLT/cache work to the delivery roadmap.
-- [~] P0.5 Decide and record the PostgreSQL access layer, migration tool, and
-  naming conventions for schemas, migrations, and IDs. A local PostgreSQL 17
-  Podman development service is available through `make postgres-up`; access
-  layer and migration decisions remain open.
+- [x] P0.5 Decide and record the PostgreSQL access layer, migration tool, and
+  naming conventions for schemas, migrations, and IDs in
+  [ADR 0001](adr/0001-postgresql-persistence-conventions.md). A local
+  PostgreSQL 17 Podman development service is available through
+  `make postgres-up`.
 - [ ] P0.6 Decide and record the initial IPAM provider, its exact-address
   reservation capabilities, idempotency mechanism, and error mapping.
 - [ ] P0.7 Decide and record the libvirt connection library/API, domain

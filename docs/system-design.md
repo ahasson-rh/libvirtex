@@ -513,6 +513,12 @@ PostgreSQL through a loopback-only published database endpoint, never through
 the flat hypervisor network. The Ansible `postgres` role manages the PostgreSQL
 container; its volume must be retained across replacement and included in the
 bastion backup policy.
+
+CCM uses Ecto, Ecto SQL, and Postgrex for this durable control-plane store. Its
+repository, migration, schema, and identifier conventions are recorded in the
+[PostgreSQL persistence conventions ADR](adr/0001-postgresql-persistence-conventions.md).
+Migrations are a serialized release action, never normal application-startup
+work.
 Run it with `--network host`, like HSM, so its distributed Erlang node has a
 stable, directly reachable address on the flat network. Do not expose its
 operator HTTPS listener beyond the administrator-approved bastion interface.
