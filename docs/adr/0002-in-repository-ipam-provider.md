@@ -53,6 +53,16 @@ provider faults are `:provider`. Only the retryable categories defined by
 `LibvirtexCore.Error` are retried. CCM triggers alternate-subnet election only
 for `:subnet_exhausted`.
 
+`libvirtex_ipam` will use `net_address` for IPv4 and IPv6 parsing,
+canonicalization, prefix/range operations, and subnet-containment validation.
+It stores canonical address, network, and prefix values in its durable
+allocation records rather than persisting a library-specific in-memory
+representation. A radix tree is not part of the initial allocator: it cannot
+provide transactional allocation or durable idempotency. If a future inventory
+requires longest-prefix matching across many overlapping or routed networks,
+add `iptrie` as an internal, rebuildable read-only lookup index. Do not depend
+on raw `radix`; `iptrie` already supplies the IP-specific prefix abstraction.
+
 The application is designed as an extraction candidate. Its public modules use
 the `LibvirtexIPAM` namespace, its only Libvirtex dependency is
 `libvirtex_core`, and its contract tests exercise only the behaviour and domain
@@ -67,4 +77,7 @@ Phase 5 creates `apps/libvirtex_ipam`, its allocator implementation, and the
 provider contract suite. The application will be added as an in-umbrella
 dependency of `command_control_module` when that application is created. The
 current P0 decision does not add a provider dependency to `libvirtex_core` or
-implement allocation before the Phase 1 request-contract work is complete.
+implement allocation before the Phase 1 request-contract work is complete. The
+future `libvirtex_ipam` application adds `net_address` as its IP/subnet
+dependency; a trie remains deferred until a concrete longest-prefix lookup
+requirement exists.
