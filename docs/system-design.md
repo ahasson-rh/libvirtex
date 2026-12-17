@@ -433,16 +433,17 @@ placement-eligible until the child has completed that full initial sync. A
 child crash is restarted under HSM supervision and repeats the full-snapshot
 initialization sequence.
 
-The local manager owns a narrow, administrator-designated managed block in the
-host's `Corefile` and the contents of its `Corefile.hosts`. It ensures the
-managed block imports `Corefile.hosts`, renders all Libvirtex records into that
-hosts file, validates the staged `Corefile` and `Corefile.hosts` with the
-CoreDNS binary, atomically installs both files, and invokes the configured safe
-reload mechanism. It preserves every administrator-managed Corefile section,
-serializes local updates, and reconciles file drift back to the central
-revision. The infrastructure administrator remains responsible for deploying
-and operating each CoreDNS service, defining the zone and managed marker, and
-backing up its base configuration.
+The local manager owns a dedicated imported fragment and the contents of its
+`Corefile.hosts`; it never writes the administrator-owned `Corefile`. Ansible
+installs one managed Corefile marker/import during HSM provisioning, which loads
+the Libvirtex fragment from `/etc/coredns/conf.d/libvirtex/`. The manager
+renders all Libvirtex records into the hosts file, validates a synthetic staged
+Corefile that imports its staged fragment, atomically installs its fragment and
+hosts file, and invokes the narrowly scoped Libvirtex reload helper. It
+preserves every administrator-managed Corefile section, serializes local
+updates, and reconciles file drift back to the central revision. The
+infrastructure administrator remains responsible for deploying and operating
+each CoreDNS service, defining the zone, and backing up its base configuration.
 
 Local managers are push-reactive, not independent record authorities. If the
 Central CoreDNS Manager is temporarily unavailable, a local manager preserves
@@ -562,12 +563,14 @@ The Central CoreDNS Manager's PostgreSQL access and mutually authenticated
 client credentials are configured as control-plane settings and secrets. Each
 HSM receives only its local CoreDNS integration settings and credentials for
 its authenticated sync channel to the central manager:
-the `Corefile` and `Corefile.hosts` paths, CoreDNS validation and reload
-commands, managed-block marker, and least-privilege credentials needed to
-operate its local service. These settings and credentials are runtime secrets,
-never `DNSRecord` or operation data. The infrastructure administrator owns
-CoreDNS availability, zone configuration, backups, and the initial managed
-block; Libvirtex owns only the block and hosts-file contents it manages.
+the imported fragment directory and `Corefile.hosts` path, CoreDNS validation
+and reload commands, and least-privilege credentials needed to operate its
+local service. These settings and credentials are runtime secrets, never
+`DNSRecord` or operation data. The infrastructure administrator owns CoreDNS
+availability, zone configuration, and backups; Libvirtex owns only its
+imported fragment and hosts-file contents.
+The exact local paths, marker, validation, reload, and TTL contract is recorded
+in the [CoreDNS local manager contract ADR](adr/0004-coredns-local-manager-contract.md).
 
 ## Ansible Provisioning
 

@@ -148,6 +148,18 @@ image registries, and approved monitoring endpoints. The HSM's persistent
 state must survive container recreation so reservation recovery can reconcile
 after restart.
 
+For Local CoreDNS management, the HSM role performs the one-time, idempotent
+marker/import insertion described in
+[ADR 0004](../adr/0004-coredns-local-manager-contract.md), then mounts only
+`/etc/coredns/conf.d/libvirtex/` and `/etc/coredns/Corefile.hosts` read-write
+into the HSM container. It must not mount the base Corefile read-write. The
+role deploys the no-argument, root-owned `libvirtex-coredns-reload` helper and
+its narrowly scoped sudoers entry, which only delivers `SIGUSR1` to
+`coredns.service`. CoreDNS itself—including its binary, service unit, base
+configuration, and DNS-zone policy—remains installed and operated by the
+infrastructure administrator. The role must not grant broader CoreDNS or host
+management access.
+
 ## Erlang Cluster Formation
 
 All CCM/HSM containers use `libcluster` with a static, inventory-derived

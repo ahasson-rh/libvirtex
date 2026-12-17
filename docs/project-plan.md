@@ -46,6 +46,7 @@ tests; meeting the percentage is not by itself an acceptance criterion.
 - [PostgreSQL persistence conventions ADR](adr/0001-postgresql-persistence-conventions.md)
 - [In-repository IPAM provider ADR](adr/0002-in-repository-ipam-provider.md)
 - [Libvirt adapter and domain identity ADR](adr/0003-libvirt-adapter-and-domain-identity.md)
+- [CoreDNS local manager contract ADR](adr/0004-coredns-local-manager-contract.md)
 
 ## Current Baseline
 
@@ -91,8 +92,10 @@ every application.
   metadata format, and connection/retry policy in
   [ADR 0003](adr/0003-libvirt-adapter-and-domain-identity.md). The initial
   adapter uses argv-based local `virsh` commands against `qemu:///system`.
-- [ ] P0.8 Decide and record the CoreDNS validation/reload command, managed
-  `Corefile` block marker, `Corefile.hosts` path, and DNS TTL policy.
+- [x] P0.8 Decide and record the CoreDNS validation/reload command, managed
+  `Corefile` block marker, `Corefile.hosts` path, and DNS TTL policy in
+  [ADR 0004](adr/0004-coredns-local-manager-contract.md). Managed records use
+  `/etc/coredns/Corefile.hosts` and a 60-second TTL.
 - [ ] P0.9 Define the TLS distribution, node naming, port-range, secret
   mounting, and certificate rotation approach for CCM and HSM nodes.
 - [ ] P0.10 Create an ADR or equivalent decision record for every P0 decision.
@@ -285,8 +288,8 @@ serving on every hypervisor.
 - [ ] P6.7 Implement ordered Central-pushed deltas, reconnect with bounded
   backoff, and full-snapshot resync after Central or Local Manager restart.
 - [ ] P6.8 Implement safe CoreDNS file management: preserve all administrator
-  sections, render `Corefile.hosts`, maintain only the managed `Corefile`
-  block, validate staged files, atomically install both, and reload CoreDNS.
+  sections, render `Corefile.hosts` and the imported Libvirtex fragment,
+  validate synthetic staged files, atomically install both, and reload CoreDNS.
 - [ ] P6.9 Implement Central outage behaviour: Local Managers serve their last
   applied files, make no local record decisions, report unhealthy sync, and
   wait for a new Central push.
