@@ -535,6 +535,13 @@ run a dedicated service account, limit image provenance, and do not mount broad
 host paths or IPAM credentials. The bastion hosts the CCM container, PostgreSQL
 access, backups, and deployment-platform supplied secrets.
 
+HSM uses argv-based local `virsh` commands against `qemu:///system` through its
+configured socket mount. Libvirtex-managed domains carry versioned private XML
+metadata containing their VM request ID and placement generation; the adapter
+rejects any mutation whose metadata does not match the requested identity. The
+connection, metadata, and retry policy are defined in the
+[libvirt adapter and domain identity ADR](adr/0003-libvirt-adapter-and-domain-identity.md).
+
 CCM receives the path to a versioned hypervisor inventory file through its
 runtime configuration. Podman makes that file available to the CCM container
 through a read-only volume mounted at the configured path. At startup CCM

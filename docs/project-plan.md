@@ -45,6 +45,7 @@ tests; meeting the percentage is not by itself an acceptance criterion.
 - [Ansible provisioning design](ansible-provisioning.md)
 - [PostgreSQL persistence conventions ADR](adr/0001-postgresql-persistence-conventions.md)
 - [In-repository IPAM provider ADR](adr/0002-in-repository-ipam-provider.md)
+- [Libvirt adapter and domain identity ADR](adr/0003-libvirt-adapter-and-domain-identity.md)
 
 ## Current Baseline
 
@@ -86,8 +87,10 @@ every application.
   [ADR 0002](adr/0002-in-repository-ipam-provider.md). The provider will be
   implemented as the `libvirtex_ipam` umbrella application and later extracted
   into a separately versioned package when its API is stable.
-- [ ] P0.7 Decide and record the libvirt connection library/API, domain
-  metadata format, and connection/retry policy.
+- [x] P0.7 Decide and record the libvirt connection library/API, domain
+  metadata format, and connection/retry policy in
+  [ADR 0003](adr/0003-libvirt-adapter-and-domain-identity.md). The initial
+  adapter uses argv-based local `virsh` commands against `qemu:///system`.
 - [ ] P0.8 Decide and record the CoreDNS validation/reload command, managed
   `Corefile` block marker, `Corefile.hosts` path, and DNS TTL policy.
 - [ ] P0.9 Define the TLS distribution, node naming, port-range, secret
