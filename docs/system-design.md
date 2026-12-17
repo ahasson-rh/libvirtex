@@ -390,6 +390,11 @@ work from being invisible, while only the HSM can prevent two simultaneous
 offers/commands from overcommitting its host. `CommitReservation`, release,
 and `EnsureVM` are idempotent by request ID and generation.
 
+The initial production IPAM provider is the in-repository `libvirtex_ipam`
+application. Its exact-address reservation, idempotency, error-mapping, and
+future package-extraction boundary are defined in the
+[in-repository IPAM provider ADR](adr/0002-in-repository-ipam-provider.md).
+
 Each HSM owns a `DynamicSupervisor` for multiple independent VM Agents, one
 per managed VM. A VM Agent owns its domain's ensure/delete/reconcile loop and
 reports state transitions; HSM owns aggregate reservations and restart recovery.

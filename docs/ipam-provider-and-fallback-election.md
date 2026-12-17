@@ -72,9 +72,10 @@ every real adapter must pass for `reserve/1`, `confirm/1`, `release/1`, and
 contract cases for exact requested-address allocation, plan-address retention,
 and release only after plan deletion.
 
-Implement the first production adapter only after its target IPAM system is
-chosen. Isolate its HTTP/client dependencies and provider response mapping in
-that adapter so changing providers requires no CCM or HSM change.
+Implement the first production provider as the in-repository `libvirtex_ipam`
+umbrella application selected in [ADR 0002](adr/0002-in-repository-ipam-provider.md).
+Keep its public contract isolated from CCM and HSM details so it can later move
+to a separately versioned package without changing placement orchestration.
 
 ## Phase 2 — Election state machine
 

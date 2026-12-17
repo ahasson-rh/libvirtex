@@ -44,6 +44,7 @@ tests; meeting the percentage is not by itself an acceptance criterion.
 - [IPAM provider and fallback-election plan](ipam-provider-and-fallback-election.md)
 - [Ansible provisioning design](ansible-provisioning.md)
 - [PostgreSQL persistence conventions ADR](adr/0001-postgresql-persistence-conventions.md)
+- [In-repository IPAM provider ADR](adr/0002-in-repository-ipam-provider.md)
 
 ## Current Baseline
 
@@ -80,8 +81,11 @@ every application.
   [ADR 0001](adr/0001-postgresql-persistence-conventions.md). A local
   PostgreSQL 17 Podman development service is available through
   `make postgres-up`.
-- [ ] P0.6 Decide and record the initial IPAM provider, its exact-address
-  reservation capabilities, idempotency mechanism, and error mapping.
+- [x] P0.6 Decide and record the initial IPAM provider, its exact-address
+  reservation capabilities, idempotency mechanism, and error mapping in
+  [ADR 0002](adr/0002-in-repository-ipam-provider.md). The provider will be
+  implemented as the `libvirtex_ipam` umbrella application and later extracted
+  into a separately versioned package when its API is stable.
 - [ ] P0.7 Decide and record the libvirt connection library/API, domain
   metadata format, and connection/retry policy.
 - [ ] P0.8 Decide and record the CoreDNS validation/reload command, managed
