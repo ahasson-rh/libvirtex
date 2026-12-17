@@ -11,6 +11,7 @@ defmodule LibvirtexCore.MixProject do
       lockfile: "../../mix.lock",
       elixir: "~> 1.20",
       start_permanent: Mix.env() == :prod,
+      test_coverage: [summary: [threshold: 80]],
       deps: deps()
     ]
   end

@@ -35,3 +35,40 @@ when an elected subnet is exhausted.
 Deployment roles, inventory layout, secret handling, and rollout checks are
 defined in [the Ansible provisioning design](docs/ansible-provisioning.md).
 
+## Development validation
+
+Use the Erlang 29.1.1 and Elixir 1.20.4-otp-29 versions pinned in
+`.tool-versions`. Run the complete local quality gate with:
+
+```sh
+mix quality
+```
+
+It checks formatting, compiles with all warnings treated as errors, and runs
+the test suite with the required 80% coverage threshold.
+
+## Local PostgreSQL
+
+Start the development database with Podman:
+
+```sh
+make postgres-up
+```
+
+This requires Podman and its native `podman-compose` provider. The Makefile
+selects that provider through `podman compose`.
+
+It starts the PostgreSQL service defined in `compose.yaml` on
+`127.0.0.1:54329`, with persistent data in the `libvirtex-postgres-data` Podman
+volume. The default development connection URL is:
+
+```text
+postgresql://libvirtex:libvirtex_dev_password@127.0.0.1:54329/libvirtex_dev
+```
+
+Use `make postgres-status`, `make postgres-logs`, and `make postgres-psql` to
+inspect it. `make postgres-down` stops the container without deleting data.
+`make postgres-destroy CONFIRM=1` removes both the container and its local
+volume. Override any `POSTGRES_*` Make variable when starting the service to
+use different local settings.
+

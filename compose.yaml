@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-docker.io/library/postgres:17.12-alpine3.25}
+    container_name: libvirtex-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-libvirtex_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-libvirtex}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-libvirtex_dev_password}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-54329}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 1s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  postgres_data:
+    name: libvirtex-postgres-data

@@ -60,19 +60,24 @@ tests; meeting the percentage is not by itself an acceptance criterion.
 **Goal:** establish implementation conventions and resolve choices that affect
 every application.
 
-- [ ] P0.1 Confirm the supported Erlang/Elixir versions from `.tool-versions`
-  in CI and local developer setup.
-- [ ] P0.2 Configure a coverage tool and CI gate that report line coverage for
-  every umbrella application and the umbrella overall, failing below 80%.
-- [ ] P0.3 Add CI jobs for `mix format --check-formatted`,
+- [x] P0.1 Confirm the supported Erlang/Elixir versions from `.tool-versions`
+  in CI and local developer setup. CI pins Erlang 29.1.1 and Elixir
+  1.20.4-otp-29; `.tool-versions` and the README define the local requirement.
+- [x] P0.2 Configure the built-in `mix test --cover` gate with an 80% threshold
+  for every umbrella application and the umbrella overall. The report is
+  retained in the build output.
+- [x] P0.3 Add CI jobs for `mix format --check-formatted`,
   `mix compile --warnings-as-errors`, `mix test`, and the coverage gate across
   the umbrella. Run the same compiler command during local validation; any
-  compiler warning, including a verified type violation, fails the build.
+  compiler warning, including a verified type violation, fails the build. CI
+  runs `mix test --cover`; `mix quality` provides the corresponding local gate.
 - [ ] P0.4 Periodically review compiler type warnings and type-inference
   performance as the core types and public APIs evolve. Do not add Dialyzer or
   PLT/cache work to the delivery roadmap.
-- [ ] P0.5 Decide and record the PostgreSQL access layer, migration tool, and
-  naming conventions for schemas, migrations, and IDs.
+- [~] P0.5 Decide and record the PostgreSQL access layer, migration tool, and
+  naming conventions for schemas, migrations, and IDs. A local PostgreSQL 17
+  Podman development service is available through `make postgres-up`; access
+  layer and migration decisions remain open.
 - [ ] P0.6 Decide and record the initial IPAM provider, its exact-address
   reservation capabilities, idempotency mechanism, and error mapping.
 - [ ] P0.7 Decide and record the libvirt connection library/API, domain
