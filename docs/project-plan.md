@@ -155,14 +155,14 @@ and DNS records have clear durable ownership.
 **Goal:** deliver safe host-local admission and VM reconciliation before
 central scheduling depends on it.
 
-- [ ] P2.1 Create `apps/hypervisor_scheduler_module` as a supervised umbrella
+- [x] P2.1 Create `apps/hypervisor_scheduler_module` as a supervised umbrella
   application.
-- [ ] P2.2 Implement HSM startup configuration validation: immutable host ID,
+- [x] P2.2 Implement HSM startup configuration validation: immutable host ID,
   capacity, labels/capabilities, IPAM subnet, libvirt socket, state directory,
   CCM endpoint, and node identity.
-- [ ] P2.3 Implement a durable local reservation ledger with atomic hold,
+- [x] P2.3 Implement a durable local reservation ledger with atomic hold,
   commit, release, expiry, and restart recovery.
-- [ ] P2.4 Implement local admission checks against configured capacity,
+- [x] P2.4 Implement local admission checks against configured capacity,
   observed libvirt use, committed reservations, provisional reservations, and
   later topology claims.
 - [ ] P2.5 Define idempotent HSM commands: register, offer, commit reservation,
