@@ -12,6 +12,8 @@ defmodule LibvirtexCore.Error do
           | :subnet_exhausted
           | :unknown
 
+  @type retry_policy :: :never | :bounded_backoff | :reconcile
+
   @type t :: %__MODULE__{
           category: category(),
           operation: atom() | nil,
@@ -37,4 +39,11 @@ defmodule LibvirtexCore.Error do
   @spec retryable?(category()) :: boolean()
   def retryable?(category) when category in [:unavailable, :timeout, :provider], do: true
   def retryable?(_category), do: false
+
+  @spec retry_policy(category()) :: retry_policy()
+  def retry_policy(category) when category in [:unavailable, :timeout, :provider],
+    do: :bounded_backoff
+
+  def retry_policy(:unknown), do: :reconcile
+  def retry_policy(_category), do: :never
 end

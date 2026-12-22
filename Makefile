@@ -10,7 +10,7 @@ POSTGRES_START_TIMEOUT ?= 30
 
 export POSTGRES_IMAGE POSTGRES_PORT POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD
 
-.PHONY: postgres-up postgres-down postgres-destroy postgres-logs postgres-psql postgres-status postgres-wait
+.PHONY: postgres-up postgres-down postgres-destroy postgres-logs postgres-psql postgres-status postgres-wait database-test
 
 postgres-up:
 	@$(COMPOSE) up --detach
@@ -52,3 +52,7 @@ postgres-psql:
 
 postgres-status:
 	@$(COMPOSE) ps
+
+database-test:
+	@LIBVIRTEX_DATABASE_URL="postgresql://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@127.0.0.1:$(POSTGRES_PORT)/$(POSTGRES_DB)" \
+		mix test --include database

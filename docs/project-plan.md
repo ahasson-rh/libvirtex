@@ -120,31 +120,31 @@ contract and development/test environment.
 **Goal:** make all applications share stable domain terms before implementing
 distributed behaviour.
 
-- [ ] P1.1 Review `libvirtex_core` structs against the system design and add
+- [x] P1.1 Review `libvirtex_core` structs against the system design and add
   missing fields/types for hypervisors, offers, placements, leases, DNS
   records, operations, and topology claims.
-- [ ] P1.2 Add `Environment`, `VMLayoutPlan`, `VMLayoutEntry`,
+- [x] P1.2 Add `Environment`, `VMLayoutPlan`, `VMLayoutEntry`,
   `PlanDeployment`, and `PlanAddressReservation` domain types and validation.
-- [ ] P1.3 Extend the IPAM `reserve/1` request contract design and tests for
+- [x] P1.3 Extend the IPAM `reserve/1` request contract design and tests for
   `requested_address` and `reservation_purpose` (`:vm` or `:layout_plan`),
   without introducing a second allocation API.
-- [ ] P1.4 Define explicit lifecycle/state-transition functions for VM
+- [x] P1.4 Define explicit lifecycle/state-transition functions for VM
   requests, operations, DNS records, plan deployments, and plan-address
   reservations.
-- [ ] P1.5 Define a shared error taxonomy and retry policy. Preserve the
+- [x] P1.5 Define a shared error taxonomy and retry policy. Preserve the
   distinction between `:subnet_exhausted`, transient provider errors,
   authentication, validation, conflict, and unknown outcomes.
-- [ ] P1.6 Add ExUnit tests for valid transitions, invalid transitions,
+- [x] P1.6 Add ExUnit tests for valid transitions, invalid transitions,
   idempotency keys, and error classification.
-- [ ] P1.7 Create the CCM PostgreSQL schema and migrations for inventory
+- [x] P1.7 Create the CCM PostgreSQL schema and migrations for inventory
   snapshots, operator/audit records, VM workflows, IP leases, DNS records,
   environments, immutable plans, plan entries, plan deployments, and plan
   address reservations.
-- [ ] P1.8 Add database constraints: unique stable IDs, one active deployment
+- [x] P1.8 Add database constraints: unique stable IDs, one active deployment
   per environment, immutable plan/version data, foreign-key safety, and
   constraints that prevent deleting a plan with active deployment work.
-- [ ] P1.9 Add database repository tests, including migration-up and fresh
-  database setup tests.
+- [x] P1.9 Add database repository tests, including migration-up and fresh
+  database setup tests. Run `make database-test` after `make postgres-up`.
 
 **Exit criteria:** the core contract tests and database tests demonstrate that
 invalid state cannot be persisted and that plans, active deployments, leases,

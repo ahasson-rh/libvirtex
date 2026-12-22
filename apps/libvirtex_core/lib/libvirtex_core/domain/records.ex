@@ -23,6 +23,30 @@ defmodule LibvirtexCore.Domain.Placement do
   defstruct [:vm_request_id, :hypervisor_id, :reservation_id, :generation, :expires_at]
 end
 
+defmodule LibvirtexCore.Domain.TopologyClaim do
+  @moduledoc "A generation-scoped exclusive topology attribute claimed by a placement."
+  @enforce_keys [:id, :vm_request_id, :generation, :claim_type, :claim_value]
+  defstruct [
+    :id,
+    :vm_request_id,
+    :generation,
+    :hypervisor_id,
+    :claim_type,
+    :claim_value,
+    :expires_at
+  ]
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          vm_request_id: String.t(),
+          generation: pos_integer(),
+          hypervisor_id: String.t() | nil,
+          claim_type: atom(),
+          claim_value: String.t(),
+          expires_at: DateTime.t() | nil
+        }
+end
+
 defmodule LibvirtexCore.Domain.IPLease do
   @moduledoc "An IPAM lease associated with a VM request and hypervisor."
   @enforce_keys [:provider_ref, :address, :prefix, :vm_request_id, :hypervisor_id, :subnet_id]
@@ -87,7 +111,24 @@ end
 defmodule LibvirtexCore.Domain.Operation do
   @moduledoc "A durable, idempotent external workflow action."
   @enforce_keys [:id, :idempotency_key, :step]
-  defstruct [:id, :idempotency_key, :step, :error, :started_at, :completed_at, retry_count: 0]
+  defstruct [
+    :id,
+    :idempotency_key,
+    :step,
+    :error,
+    :started_at,
+    :completed_at,
+    retry_count: 0,
+    state: :pending
+  ]
+
+  @type t :: %__MODULE__{
+          id: String.t(),
+          idempotency_key: String.t(),
+          step: atom(),
+          state: atom(),
+          retry_count: non_neg_integer()
+        }
 end
 
 defmodule LibvirtexCore.Domain.IPAMAttempt do

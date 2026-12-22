@@ -7,7 +7,9 @@ defmodule LibvirtexCore.Behaviours.IPAM do
           vm_request_id: String.t(),
           hypervisor_id: String.t(),
           subnet_id: String.t(),
-          idempotency_key: String.t()
+          idempotency_key: String.t(),
+          requested_address: String.t() | nil,
+          reservation_purpose: :vm | :layout_plan
         }
   @type result(value) :: {:ok, value} | {:error, Error.t()}
 

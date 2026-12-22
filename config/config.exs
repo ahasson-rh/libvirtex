@@ -9,6 +9,17 @@
 # move said applications out of the umbrella.
 import Config
 
+config :command_control_module,
+  ecto_repos: [CommandControlModule.Repo]
+
+config :command_control_module, CommandControlModule.Repo,
+  url:
+    System.get_env(
+      "LIBVIRTEX_DATABASE_URL",
+      "postgresql://libvirtex:libvirtex_dev_password@127.0.0.1:54329/libvirtex_dev"
+    ),
+  pool_size: 5
+
 # Sample configuration:
 #
 #     config :logger, :default_handler,
