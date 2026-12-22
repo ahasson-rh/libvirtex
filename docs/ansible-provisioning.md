@@ -47,6 +47,29 @@ Pin Ansible collections and container image digests in source control. Use
 than shelling out to Podman. CI should run `ansible-lint`, syntax checks, and a
 non-production `--check` run against representative inventory.
 
+## Container Image Lifecycle
+
+The deployment repository builds the CCM and HSM images from versioned
+Containerfiles. `make image-build` builds both images with Podman and applies
+an immutable release tag containing the application version and Git revision;
+`make image-export` saves them as OCI archives; and `make image-inspect`
+records their content digests in the release output. A release image is built
+once and promoted between environments as the same OCI archive/digest, never
+rebuilt for a later environment.
+
+There is no Libvirtex container-registry service. The deployment controller
+stores each selected release archive at
+`/var/lib/libvirtex/images/ENV/IMAGE-VERSION-GIT_REVISION.oci.tar`; this is the
+source artifact for deployment and promotion. When the controller is the
+bastion, CCM loads that archive directly into its local Podman image store.
+For an HSM, Ansible copies the archive from the controller to the target's
+temporary staging path, `/var/tmp/libvirtex-image-load/`, loads and verifies
+the expected digest in that target's local Podman image store, then removes the
+staged archive. The roles retain the previous local image/digest and
+configuration for rollback and record the deployed digest in deployment
+verification. Image cleanup must keep every image referenced by a deployable
+environment or rollback record.
+
 ## Inventory and Variables
 
 Inventory groups describe operational role, not scheduling state:

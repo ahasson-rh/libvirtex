@@ -397,6 +397,12 @@ host privileges.
   key or CA private key between hosts; generate and reuse the external Ansible
   Vault password unless an explicit refresh variable authorizes atomic
   rekeying; and verify the TLS distribution identity/chain.
+- [ ] P9.1b Define Containerfiles and Makefile image targets for CCM and HSM:
+  build immutable version-and-Git-revision tags, export OCI archives, and
+  record content digests. Configure Ansible to load the selected archive into
+  each target's local Podman image store, deploy only the expected digest, and
+  retain the prior image/digest for rollback; do not introduce a registry
+  service.
 - [ ] P9.2 Implement the PostgreSQL role with a retained local volume,
   loopback-only endpoint, readiness check, backup procedure, and restore test.
 - [ ] P9.3 Implement the CCM role with a pinned image, migrations as a
