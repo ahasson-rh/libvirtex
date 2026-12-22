@@ -106,7 +106,10 @@ every application.
   environment's Ansible Vault-encrypted file outside the repository; its
   password is Ansible-generated on bootstrap and reused unless an explicit
   refresh variable authorizes rekeying.
-- [ ] P0.10 Create an ADR or equivalent decision record for every P0 decision.
+- [x] P0.10 Create an ADR or equivalent decision record for every P0 decision.
+  [ADR 0006](adr/0006-development-toolchain-and-quality-gates.md) records the
+  P0.1--P0.4 toolchain, quality-gate, and type-diagnostic decisions; ADRs
+  0001--0005 record P0.5--P0.9. P0.4 remains an ongoing review activity.
 
 **Exit criteria:** a new developer can run the quality checks and see an 80% or
 higher coverage result; all external integration choices have a recorded
