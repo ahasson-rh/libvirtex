@@ -189,21 +189,21 @@ recovers reservations after restart, and reconciles a managed VM exactly once.
 **Goal:** connect CCM and HSM nodes safely and implement the shared, transient
 scheduler registry.
 
-- [ ] P3.1 Create `apps/libvirtex_cluster` as a supervised umbrella
+- [x] P3.1 Create `apps/libvirtex_cluster` as a supervised umbrella
   application.
-- [ ] P3.2 Implement inventory-derived `libcluster` topology, stable long node
+- [x] P3.2 Implement inventory-derived `libcluster` topology, stable long node
   names, TLS distribution configuration, and bounded distribution-port range.
-- [ ] P3.3 Define the Mnesia schema/tables for scheduling requests, offers,
+- [x] P3.3 Define the Mnesia schema/tables for scheduling requests, offers,
   placements, VM records, topology claims, and hypervisor reports.
-- [ ] P3.4 Configure persistent `disc_copies`, bootstrap, rejoin, and recovery
+- [x] P3.4 Configure persistent `disc_copies`, bootstrap, rejoin, and recovery
   semantics for CCM and HSM Mnesia directories.
-- [ ] P3.5 Provide a small shared-registry API for publish, watch, offer,
+- [x] P3.5 Provide a small shared-registry API for publish, watch, offer,
   elect, placement, and report operations. Do not expose raw Mnesia tables to
   application callers.
-- [ ] P3.6 Implement authenticated HSM registration and initial full
+- [x] P3.6 Implement authenticated HSM registration and initial full
   reconciliation. Do not make a node schedulable merely because it joined the
   Erlang cluster.
-- [ ] P3.7 Stop new offers when an HSM cannot reach the registry/election
+- [x] P3.7 Stop new offers when an HSM cannot reach the registry/election
   authority; continue local reconciliation for already committed VMs.
 - [ ] P3.8 Test duplicate/delayed messages, node restart, rejoin, partition,
   stale report, and lost-local-copy cases.

@@ -89,6 +89,31 @@ defmodule HypervisorSchedulerModule.SchedulerTest do
              })
   end
 
+  test "stops new offers when the registry election authority is unavailable", context do
+    gated_scheduler = String.to_atom("gated_scheduler_#{System.unique_integer([:positive])}")
+
+    {:ok, _} =
+      Scheduler.start_link(
+        name: gated_scheduler,
+        config: context.config,
+        ledger: context.ledger,
+        store: context.store,
+        command_store: context.command_store,
+        agent_supervisor: HypervisorSchedulerModule.VMAgentSupervisor,
+        adapter: Adapter,
+        reporter: context.reporter,
+        offer_authority: fn -> false end
+      )
+
+    assert {:error, %{category: :unavailable}} =
+             Scheduler.offer(gated_scheduler, %{
+               idempotency_key: "partitioned-offer",
+               reservation_id: "partitioned-reservation",
+               resources: %{ram_bytes: 1, vcpus: 1},
+               expires_at: System.system_time(:millisecond) + 60_000
+             })
+  end
+
   test "registers and commits/releases idempotently", %{scheduler: scheduler} do
     assert {:ok, %{host_id: "hv-01"}} = Scheduler.register(scheduler)
 

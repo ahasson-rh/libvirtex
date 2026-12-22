@@ -33,6 +33,7 @@ defmodule HypervisorSchedulerModule.Scheduler do
        agent_supervisor: Keyword.fetch!(options, :agent_supervisor),
        adapter: Keyword.fetch!(options, :adapter),
        reporter: Keyword.get(options, :reporter),
+       offer_authority: Keyword.get(options, :offer_authority),
        observed: %{ram_bytes: 0, vcpus: 0}
      }}
   end
@@ -47,11 +48,15 @@ defmodule HypervisorSchedulerModule.Scheduler do
         {:ok, %{host_id: state.config.host_id, node_name: state.config.node_name}}
       )
 
-  def handle_call({:offer, command}, _from, state),
-    do:
+  def handle_call({:offer, command}, _from, state) do
+    with :ok <- offers_permitted?(state) do
       reply_once(state, {:offer, command.idempotency_key}, command, fn ->
         offer_command(state, command)
       end)
+    else
+      {:error, error} -> {:reply, {:error, error}, state}
+    end
+  end
 
   def handle_call({:commit, key, reservation_id}, _from, state),
     do:
@@ -108,6 +113,14 @@ defmodule HypervisorSchedulerModule.Scheduler do
     else
       {:error, Error.new(:conflict, "insufficient local capacity")}
     end
+  end
+
+  defp offers_permitted?(%{offer_authority: nil}), do: :ok
+
+  defp offers_permitted?(%{offer_authority: authority}) when is_function(authority, 0) do
+    if authority.(),
+      do: :ok,
+      else: {:error, Error.new(:unavailable, "registry election authority is unavailable")}
   end
 
   defp ensure_record(state, record) do
