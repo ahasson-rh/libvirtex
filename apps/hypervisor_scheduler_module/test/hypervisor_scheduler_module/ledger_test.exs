@@ -5,6 +5,7 @@ defmodule HypervisorSchedulerModule.LedgerTest do
 
   setup do
     state_dir = Path.join(System.tmp_dir!(), "hsm-ledger-#{System.unique_integer([:positive])}")
+    File.rm_rf!(state_dir)
     name = String.to_atom("ledger_#{System.unique_integer([:positive])}")
     {:ok, _} = Ledger.start_link(name: name, state_dir: state_dir)
     %{ledger: name, state_dir: state_dir}
@@ -40,5 +41,18 @@ defmodule HypervisorSchedulerModule.LedgerTest do
              )
 
     assert %{ram_bytes: 0, vcpus: 0} = Ledger.usage(ledger)
+  end
+
+  test "keeps a committed reservation after its original hold deadline", %{ledger: ledger} do
+    assert {:ok, _} =
+             Ledger.hold(
+               ledger,
+               "committed",
+               %{ram_bytes: 10, vcpus: 1},
+               System.system_time(:millisecond) + 60_000
+             )
+
+    assert {:ok, %{state: :committed}} = Ledger.commit(ledger, "committed")
+    assert %{ram_bytes: 10, vcpus: 1} = Ledger.usage(ledger)
   end
 end

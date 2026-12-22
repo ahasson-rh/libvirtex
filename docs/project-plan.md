@@ -165,19 +165,19 @@ central scheduling depends on it.
 - [x] P2.4 Implement local admission checks against configured capacity,
   observed libvirt use, committed reservations, provisional reservations, and
   later topology claims.
-- [ ] P2.5 Define idempotent HSM commands: register, offer, commit reservation,
+- [x] P2.5 Define idempotent HSM commands: register, offer, commit reservation,
   release reservation, ensure VM, delete VM, and reconcile VM.
-- [ ] P2.6 Implement an HSM `DynamicSupervisor` and one VM Agent per managed
+- [x] P2.6 Implement an HSM `DynamicSupervisor` and one VM Agent per managed
   VM. Ensure a restart reconstructs agents from durable state without creating
   duplicate domains.
-- [ ] P2.7 Implement the libvirt adapter/observer and persist/report observed
+- [x] P2.7 Implement the libvirt adapter/observer and persist/report observed
   VM state. Ensure unmanaged domains are reported but do not consume scheduler
   reservations.
-- [ ] P2.8 Store Libvirtex VM ID and placement generation in libvirt domain
+- [x] P2.8 Store Libvirtex VM ID and placement generation in libvirt domain
   metadata and reject commands for a mismatched generation.
-- [ ] P2.9 Implement periodic heartbeats and immediate reports for reservation,
+- [x] P2.9 Implement periodic heartbeats and immediate reports for reservation,
   agent, and observed-resource changes.
-- [ ] P2.10 Add unit and integration tests for concurrent admission, hold
+- [x] P2.10 Add unit and integration tests for concurrent admission, hold
   expiry, duplicate commands, HSM restart, VM Agent restart, and reconciliation
   drift.
 
