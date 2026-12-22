@@ -60,16 +60,30 @@ defmodule LibvirtexCluster.Registry do
     do: {:reply, {:error, Error.new(:validation, "unknown registry table")}, state}
 
   def handle_call({:publish, request}, _from, state),
-    do: transaction(state, :scheduling_requests, request_key(request), request, :published)
+    do:
+      immutable_transaction(
+        state,
+        :scheduling_requests,
+        request_key(request),
+        request,
+        :published
+      )
 
   def handle_call({:offer, request_key, offer}, _from, state),
-    do: transaction(state, :offers, {request_key, field(offer, :hsm_id)}, offer, :offered)
+    do:
+      immutable_transaction(
+        state,
+        :offers,
+        {request_key, field(offer, :hsm_id)},
+        offer,
+        :offered
+      )
 
   def handle_call({:place, placement}, _from, state),
     do: transaction(state, :placements, field(placement, :vm_request_id), placement, :placed)
 
   def handle_call({:report, report}, _from, state),
-    do: transaction(state, :hypervisor_reports, field(report, :hsm_id), report, :reported)
+    do: report_transaction(state, report)
 
   def handle_call({:vm, record}, _from, state),
     do: transaction(state, :vm_records, field(record, :vm_request_id), record, :vm_recorded)
@@ -110,6 +124,67 @@ defmodule LibvirtexCluster.Registry do
 
       {:aborted, reason} ->
         {:reply, {:error, unavailable(reason)}, state}
+    end
+  end
+
+  defp immutable_transaction(state, table, key, value, event) do
+    result =
+      :mnesia.transaction(fn ->
+        case :mnesia.read(table, key) do
+          [] ->
+            :mnesia.write({table, key, value})
+            :ok
+
+          [{^table, ^key, ^value}] ->
+            :ok
+
+          _ ->
+            {:error, Error.new(:conflict, "conflicting duplicate registry message")}
+        end
+      end)
+
+    case result do
+      {:atomic, :ok} ->
+        notify(state.watchers, {event, value})
+        {:reply, :ok, state}
+
+      {:atomic, {:error, error}} ->
+        {:reply, {:error, error}, state}
+
+      {:aborted, reason} ->
+        {:reply, {:error, unavailable(reason)}, state}
+    end
+  end
+
+  defp report_transaction(state, report) do
+    key = field(report, :hsm_id)
+
+    case :mnesia.transaction(fn -> write_fresh_report(key, report) end) do
+      {:atomic, :ok} ->
+        notify(state.watchers, {:reported, report})
+        {:reply, :ok, state}
+
+      {:atomic, {:error, error}} ->
+        {:reply, {:error, error}, state}
+
+      {:aborted, reason} ->
+        {:reply, {:error, unavailable(reason)}, state}
+    end
+  end
+
+  defp write_fresh_report(key, report) do
+    case :mnesia.read(:hypervisor_reports, key) do
+      [{:hypervisor_reports, ^key, current}] ->
+        if stale_report?(current, report) do
+          {:error, Error.new(:conflict, "stale hypervisor report")}
+        else
+          :mnesia.write({:hypervisor_reports, key, report})
+          :ok
+        end
+
+      _ ->
+        :mnesia.write({:hypervisor_reports, key, report})
+        :ok
     end
   end
 
@@ -165,6 +240,17 @@ defmodule LibvirtexCluster.Registry do
   defp request_key(request), do: {field(request, :vm_request_id), field(request, :generation)}
   defp field(value, key, default \\ nil) when is_map(value), do: Map.get(value, key, default)
   defp put_field(value, key, field_value), do: Map.put(value, key, field_value)
+
+  defp stale_report?(current, incoming) do
+    case {field(current, :sequence), field(incoming, :sequence)} do
+      {current_sequence, incoming_sequence}
+      when is_integer(current_sequence) and is_integer(incoming_sequence) ->
+        incoming_sequence <= current_sequence
+
+      _ ->
+        false
+    end
+  end
 
   defp notify(watchers, event),
     do: Enum.each(watchers, fn {_, pid} -> send(pid, {:libvirtex_cluster, event}) end)

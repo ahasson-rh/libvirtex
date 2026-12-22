@@ -205,7 +205,7 @@ scheduler registry.
   Erlang cluster.
 - [x] P3.7 Stop new offers when an HSM cannot reach the registry/election
   authority; continue local reconciliation for already committed VMs.
-- [ ] P3.8 Test duplicate/delayed messages, node restart, rejoin, partition,
+- [x] P3.8 Test duplicate/delayed messages, node restart, rejoin, partition,
   stale report, and lost-local-copy cases.
 
 **Exit criteria:** CCM and at least two HSMs form and re-form a cluster, retain

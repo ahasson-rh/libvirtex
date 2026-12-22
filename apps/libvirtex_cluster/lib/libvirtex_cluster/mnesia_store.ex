@@ -19,10 +19,14 @@ defmodule LibvirtexCluster.MnesiaStore do
   end
 
   @doc false
-  @spec recovery_mode(LibvirtexCluster.Config.t()) :: :bootstrap | :recover_local | :join
-  def recovery_mode(config) do
+  @spec recovery_mode(LibvirtexCluster.Config.t(), keyword()) ::
+          :bootstrap | :recover_local | :join
+  def recovery_mode(config, options \\ []) do
+    running? = Keyword.get(options, :mnesia_running?, mnesia_running?())
+    schema? = Keyword.get(options, :schema_present?, schema_present?(config.mnesia_dir))
+
     cond do
-      mnesia_running?() or schema_present?(config.mnesia_dir) -> :recover_local
+      running? or schema? -> :recover_local
       config.role == :ccm and config.bootstrap? -> :bootstrap
       true -> :join
     end

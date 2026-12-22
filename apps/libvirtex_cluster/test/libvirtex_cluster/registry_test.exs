@@ -37,6 +37,49 @@ defmodule LibvirtexCluster.RegistryTest do
     assert {:ok, ^elected} = Registry.get(registry, :scheduling_requests, key)
   end
 
+  test "accepts delayed duplicates but rejects conflicting duplicate offers", %{
+    registry: registry
+  } do
+    key = {"duplicate-request", 1}
+    offer = %{hsm_id: "hsm-1", reservation_id: "reservation-duplicate"}
+
+    assert :ok = Registry.offer(registry, key, offer)
+    assert :ok = Registry.offer(registry, key, offer)
+
+    assert {:error, %{category: :conflict}} =
+             Registry.offer(registry, key, %{offer | reservation_id: "different-reservation"})
+  end
+
+  test "rejects stale hypervisor reports by monotonic sequence", %{registry: registry} do
+    fresh = %{hsm_id: "hsm-stale", sequence: 3, observed_state: :running}
+
+    assert :ok = Registry.report(registry, fresh)
+
+    assert {:error, %{category: :conflict}} =
+             Registry.report(registry, %{
+               hsm_id: "hsm-stale",
+               sequence: 2,
+               observed_state: :unknown
+             })
+
+    assert {:ok, ^fresh} = Registry.get(registry, :hypervisor_reports, "hsm-stale")
+  end
+
+  test "retains registry state across a registry process restart" do
+    name = String.to_atom("restarted_registry_#{System.unique_integer([:positive])}")
+    {:ok, config} = Config.new(%{role: :ccm, mnesia_dir: registry_dir()})
+    {:ok, registry} = Registry.start_link(name: name, config: config)
+    request = %{vm_request_id: "restart-request", generation: 1, state: :open}
+    key = {"restart-request", 1}
+
+    assert :ok = Registry.publish(registry, request)
+    :ok = GenServer.stop(registry)
+    assert {:ok, restarted_registry} = Registry.start_link(name: name, config: config)
+    assert {:ok, ^request} = Registry.get(restarted_registry, :scheduling_requests, key)
+
+    GenServer.stop(restarted_registry)
+  end
+
   test "requires inventory authentication and a full reconciliation before schedulability", %{
     registry: registry
   } do

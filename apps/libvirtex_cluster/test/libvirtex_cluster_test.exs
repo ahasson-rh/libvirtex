@@ -1,7 +1,7 @@
 defmodule LibvirtexClusterTest do
   use ExUnit.Case, async: false
 
-  alias LibvirtexCluster.{Application, Config}
+  alias LibvirtexCluster.{Application, Config, MnesiaStore}
 
   test "rejects incomplete distributed startup configuration" do
     assert {:error, %{category: :validation}} =
@@ -40,6 +40,19 @@ defmodule LibvirtexClusterTest do
 
     assert {:error, %{category: :validation}} =
              Config.new(%{role: :hsm, mnesia_dir: "/tmp/mnesia", bootstrap?: true})
+  end
+
+  test "selects bootstrap, local recovery, or peer rejoin without inventing a new HSM schema" do
+    {:ok, ccm} = Config.new(%{role: :ccm, mnesia_dir: "/tmp/mnesia", bootstrap?: true})
+    {:ok, hsm} = Config.new(%{role: :hsm, mnesia_dir: "/tmp/mnesia"})
+
+    assert :bootstrap =
+             MnesiaStore.recovery_mode(ccm, mnesia_running?: false, schema_present?: false)
+
+    assert :join = MnesiaStore.recovery_mode(hsm, mnesia_running?: false, schema_present?: false)
+
+    assert :recover_local =
+             MnesiaStore.recovery_mode(hsm, mnesia_running?: false, schema_present?: true)
   end
 
   test "starts an empty supervised application when no runtime cluster is configured" do
