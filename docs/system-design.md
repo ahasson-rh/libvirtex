@@ -71,10 +71,10 @@ flowchart TB
     ccm["CommandControlModule (CCM)"]
     central_dns["Central CoreDNS Manager<br/>CCM-supervised authoritative VM record set"]
     postgres[("PostgreSQL<br/>operator data, audit history, workflows, layout plans")]
-    inventory["Versioned hypervisor inventory file<br/>read-only Podman volume"]
+    inventory["Ansible hypervisors group<br/>rendered as CCM bootstrap configuration"]
 
     api --> ccm
-    inventory -->|"configured file path; authoritative replace"| ccm
+    inventory -->|"deployment-time configuration; authoritative replace"| ccm
     ccm -->|"persistence: workflows, audit, layout plans"| postgres
     ccm -->|"supervises"| central_dns
     central_dns -->|"durable DNS records, revisions, acknowledgements"| postgres
@@ -134,8 +134,9 @@ flowchart TB
 
 `CommandControlModule` is the source of truth for the loaded inventory, VM
 desired state, persisted layout plans and their active deployment, workflow
-progress, placements, and IPAM lease references. CCM receives the authoritative
-inventory-file path as configuration. Each
+progress, placements, and IPAM lease references. CCM receives authoritative
+bootstrap-hypervisor records as deployment-time configuration rendered from
+the Ansible `hypervisors` group. Each
 `HypervisorSchedulerModule` is authoritative only for whether its host can
 honor a reservation and for observed local VM state. HSM continuously reports
 reservation and observed-resource changes; CCM maintains the fleet-wide tracker
@@ -509,8 +510,7 @@ reconciliation for already committed VMs.
 
 Run the CCM as a Podman container on the bastion, supervised by a generated
 systemd unit. Give it persistent mounts only for required configuration and
-TLS material, including a read-only Podman volume that makes the inventory file
-available at CCM's configured inventory-file path. PostgreSQL runs as a
+TLS material. PostgreSQL runs as a
 separate, isolated Podman container on the
 bastion with a dedicated local volume mounted at its data directory; this volume
 is the durable database boundary and must be backed up by the administrator.
@@ -543,14 +543,13 @@ rejects any mutation whose metadata does not match the requested identity. The
 connection, metadata, and retry policy are defined in the
 [libvirt adapter and domain identity ADR](adr/0003-libvirt-adapter-and-domain-identity.md).
 
-CCM receives the path to a versioned hypervisor inventory file through its
-runtime configuration. Podman makes that file available to the CCM container
-through a read-only volume mounted at the configured path. At startup CCM
-validates the file and loads it as the authoritative inventory snapshot: within
+During CCM deployment, Ansible renders its `hypervisors` group and `host_vars`
+as `bootstrap_hypervisors` runtime configuration. At startup CCM validates
+those records and loads them as the authoritative inventory snapshot: within
 one database transaction it overwrites the existing `Hypervisor` host entries
-rather than merging or retaining entries from a previous file. The configured
-file is therefore the sole mechanism for adding, changing, or removing hosts
-from inventory.
+rather than merging or retaining entries from a previous deployment. The
+Ansible group is therefore the sole mechanism for adding, changing, or
+removing hosts from inventory.
 
 Each host listed in that snapshot runs an HSM which authenticates and registers
 itself with CCM. CCM records the registration identity, address, capabilities,

@@ -96,8 +96,16 @@ every application.
   `Corefile` block marker, `Corefile.hosts` path, and DNS TTL policy in
   [ADR 0004](adr/0004-coredns-local-manager-contract.md). Managed records use
   `/etc/coredns/Corefile.hosts` and a 60-second TTL.
-- [ ] P0.9 Define the TLS distribution, node naming, port-range, secret
-  mounting, and certificate rotation approach for CCM and HSM nodes.
+- [x] P0.9 Define the TLS distribution, node naming, port-range, secret
+  mounting, and certificate rotation approach for CCM and HSM nodes in
+  [ADR 0005](adr/0005-erlang-tls-distribution.md). The environment-scoped
+  Erlang distribution cookie is configuration supplied at runtime and is used
+  only to authenticate nodes. Ansible creates the dedicated private cluster CA
+  and inventory-derived leaf certificates; its later `cluster_pki` role owns
+  issuance and rotation. The initial control-plane secret backend is the
+  environment's Ansible Vault-encrypted file outside the repository; its
+  password is Ansible-generated on bootstrap and reused unless an explicit
+  refresh variable authorizes rekeying.
 - [ ] P0.10 Create an ADR or equivalent decision record for every P0 decision.
 
 **Exit criteria:** a new developer can run the quality checks and see an 80% or
@@ -208,8 +216,10 @@ protocol using a fake IPAM adapter.
 
 - [ ] P4.1 Create `apps/command_control_module` as a supervised umbrella
   application with Phoenix/API foundations and PostgreSQL access.
-- [ ] P4.2 Implement authoritative inventory-file loading, validation, and
-  transactional replacement of prior inventory entries.
+- [ ] P4.2 Implement bootstrap-hypervisor configuration validation and
+  transactional replacement of prior inventory entries. Ansible renders this
+  configuration from its `hypervisors` group during CCM deployment; CCM does
+  not fetch or mount an inventory file.
 - [ ] P4.3 Implement HSM registration matching, health state, enable/disable,
   drain state, and fleet reporting.
 - [ ] P4.4 Implement idempotent VM request create/read/delete APIs and durable
@@ -380,19 +390,28 @@ VM, DNS, IPAM, inventory, and plan workflow without direct database access.
 host privileges.
 
 - [ ] P9.1 Create `infra/ansible/` with pinned collections, inventories,
-  playbooks, and `postgres`, `ccm`, and `hsm` roles.
+  playbooks, and `cluster_pki`, `postgres`, `ccm`, and `hsm` roles.
+- [ ] P9.1a Implement `cluster_pki`: bootstrap one private CA per environment
+  in the encrypted control-plane secret backend; issue and provision
+  inventory-derived CCM/HSM leaf certificates without copying a leaf private
+  key or CA private key between hosts; generate and reuse the external Ansible
+  Vault password unless an explicit refresh variable authorizes atomic
+  rekeying; and verify the TLS distribution identity/chain.
 - [ ] P9.2 Implement the PostgreSQL role with a retained local volume,
   loopback-only endpoint, readiness check, backup procedure, and restore test.
 - [ ] P9.3 Implement the CCM role with a pinned image, migrations as a
-  serialized release action, inventory volume, Mnesia volume, CoreDNS Manager
-  database credentials, health checks, and host networking.
+  serialized release action, bootstrap-hypervisor configuration, Mnesia volume, CoreDNS Manager
+  database credentials, health checks, and host networking. Render the
+  `hypervisors` Ansible group as CCM bootstrap-hypervisor configuration; never
+  write CCM inventory rows directly.
 - [ ] P9.4 Implement the HSM role with persistent HSM/Mnesia/reservation state,
   minimal libvirt socket mount, read-only root filesystem where feasible,
   CoreDNS configuration paths/credentials, and host networking.
 - [ ] P9.5 Generate or mount Local CoreDNS Manager settings without allowing
   Ansible to manage administrator-owned CoreDNS configuration outside the
   designated managed block.
-- [ ] P9.6 Implement `site.yml`, `postgres.yml`, `ccm.yml`, `hsm.yml`,
+- [ ] P9.6 Implement `pki-bootstrap.yml`, `pki-renew.yml`,
+  `pki-ca-rotate.yml`, `site.yml`, `postgres.yml`, `ccm.yml`, `hsm.yml`,
   `verify.yml`, and `drain_hsm.yml`; make normal update and rollback preserve
   database and HSM state volumes.
 - [ ] P9.7 Add `ansible-lint`, syntax checks, and a representative non-production

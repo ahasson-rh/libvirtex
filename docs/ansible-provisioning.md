@@ -20,13 +20,14 @@ cluster and pass its first libvirt reconciliation.
 
 The infrastructure administrator provides a flat, reachable network between
 the bastion and all hypervisors, including DNS, routes, and firewall rules for
-EPMD (or the selected EPMD-less transport), the configured Erlang distribution
-port range, and the bastion's HTTPS endpoint. Ansible and Podman are assumed
-to be preinstalled and functional on all target systems. Installing, validating,
-or configuring KVM, libvirt, networking, storage, certificates, or other host
-infrastructure is out of scope. PostgreSQL is the exception: Ansible deploys
-its container and application data volume. Ansible must not attempt to
-remediate the remaining prerequisites.
+EPMD on TCP 4369, Erlang TLS distribution on TCP 9100--9199, and the bastion's
+HTTPS endpoint. Ansible and Podman are assumed to be preinstalled and
+functional on all target systems. Installing, validating, or configuring KVM,
+libvirt, networking, storage, or other host infrastructure is out of scope.
+The Libvirtex Erlang-distribution PKI and PostgreSQL are exceptions: Ansible
+deploys the private cluster CA, per-node leaf certificates, and the PostgreSQL
+container/application data volume. Ansible must not attempt to remediate the
+remaining prerequisites.
 
 ## Proposed Automation Layout
 
@@ -35,8 +36,9 @@ Keep automation under `infra/ansible/` once implementation begins:
 ```text
 infra/ansible/
   inventories/{dev,stage,prod}/{hosts.yml,group_vars/,host_vars/}
-  playbooks/{site.yml,postgres.yml,ccm.yml,hsm.yml,verify.yml,drain_hsm.yml}
-  roles/{postgres,ccm,hsm}/
+  playbooks/{pki-bootstrap.yml,pki-renew.yml,pki-ca-rotate.yml,site.yml,
+             postgres.yml,ccm.yml,hsm.yml,verify.yml,drain_hsm.yml}
+  roles/{cluster_pki,postgres,ccm,hsm}/
   collections/requirements.yml
 ```
 
@@ -69,23 +71,40 @@ CCM public URL, Erlang node-name domain, static libcluster seed list,
 distribution-port range, heartbeat interval, and log level. Put host-specific
 capacity, labels, immutable HSM ID, IPAM subnet ID/prefix, and libvirt socket
 choice in `host_vars`.
-CCM imports the rendered hypervisor inventory via a signed or authenticated
-endpoint; Ansible must never write directly to CCM's database.
+The fixed distribution range is `9100..9199`; node names use the stable long
+`ROLE-ID@FQDN` form. The `ccm` role renders deployment-time CCM configuration
+from the Ansible `hypervisors` group and its `host_vars`; it does not call an
+inventory endpoint. The `bootstrap_hypervisors` configuration contains the
+immutable hypervisor ID, hostname/node name, capacity, labels/capabilities,
+and IPAM subnet data that CCM needs for its authoritative host snapshot.
+Ansible never writes directly to CCM's database.
 
 Do not place database URLs, Erlang distribution cookies, passwords, private
-keys, or IPAM tokens in plaintext inventory. Mount externally provisioned secret
-files into the containers read-only, or use Ansible Vault strictly to render
-the application-container configuration. Mark secret tasks `no_log: true`.
-Ansible does not create, rotate, or distribute the secrets themselves.
+keys, or IPAM tokens in plaintext inventory. The `cluster_pki` role creates and
+rotates the private distribution CA and inventory-derived node leaf
+certificates; it stores the CA private key and common distribution cookie in
+`/etc/libvirtex/ansible/ENV/vault.yml`, an Ansible Vault-encrypted file on the
+deployment controller. It is outside the checkout and must never be committed,
+even as ciphertext. `pki-bootstrap.yml` generates
+`/etc/libvirtex/ansible/ENV/ansible-vault-password` when absent and reuses it
+on later runs. Set `libvirtex_vault_password_refresh: true` only to explicitly rekey
+the vault and replace that password; it defaults to `false`. Both files are
+owned by `root` and mode `0400`. Invoke normal playbooks with
+`--vault-password-file /etc/libvirtex/ansible/ENV/ansible-vault-password`. The role
+creates each leaf private key on its target and installs only required per-node
+material for a read-only `/run/secrets/libvirtex/` container mount. Mark all
+tasks handling private material `no_log: true`.
 
 ## Container Deployment Boundary
 
 There is intentionally no `common` or host-configuration role. The `postgres`,
 `ccm`, and `hsm` roles may create their container, systemd unit, and
-application-owned configuration/state directories only. They must not change
-packages, users, libvirt, network/firewall rules, or certificates. A failed
-host prerequisite should cause a clear deployment failure for the infrastructure
-administrator to resolve.
+application-owned configuration/state directories only. The separate
+`cluster_pki` role may manage only Libvirtex distribution certificate material
+in its application-owned secret directory; it must not manage general host
+certificates. No role may change packages, users, libvirt, or network/firewall
+rules. A failed host prerequisite should cause a clear deployment failure for
+the infrastructure administrator to resolve.
 
 ## PostgreSQL Role
 
@@ -104,14 +123,22 @@ volume; they must never depend on container-layer persistence.
 
 ## CCM Role
 
-The `ccm` role deploys a pinned CCM image, externally supplied configuration
-and secret mounts, and a systemd-managed Podman unit on the bastion. CCM
+The `ccm` role deploys a pinned CCM image, configuration and `cluster_pki`
+secret mounts, and a systemd-managed Podman unit on the bastion. CCM
 application state belongs in the Ansible-managed PostgreSQL container, not the
 CCM filesystem; the CCM container may be replaced safely without losing
 operations or inventory. Configure the loopback-only database endpoint, IPAM
 adapter settings, public base URL, operator authentication, static libcluster
 seed list, CCM node name, fixed distribution-port range, and distribution-cookie
 file.
+
+The role renders the Ansible `hypervisors` group into CCM's
+`bootstrap_hypervisors` runtime configuration during deployment. At startup,
+CCM validates that configuration and transactionally replaces its prior
+`Hypervisor` inventory snapshot with the configured records. Inventory changes
+therefore go through the Ansible source inventory and a CCM deployment/restart;
+they do not use an HTTP endpoint, an inventory-file mount, or direct database
+writes.
 
 Mount a persistent Mnesia data directory for CCM. It holds its `disc_copies` of
 the shared request, offer, placement, VM-record, and hypervisor-report tables;
@@ -132,8 +159,11 @@ The `hsm` role must:
 1. Deploy a pinned HSM image and render configuration containing the immutable
    hypervisor ID, CCM endpoint, resource limits, labels, state directory, and
    libvirt-socket path.
-2. Mount the externally provisioned distribution-cookie file and configure a
-   unique HSM node name and the same fixed distribution-port range as CCM.
+2. Mount the distribution cookie from the configured secret backend and the
+   `cluster_pki`-issued TLS private key, certificate, CA bundle, and TLS
+   distribution-options file read-only;
+   configure a unique HSM node name and the same fixed distribution-port range
+   as CCM.
 3. Create a Podman container with `--network host`, a persistent HSM state
    volume containing its Mnesia data and local reservation ledger, the minimal
    libvirt socket bind mount, `--read-only` where supported, dropped
@@ -164,23 +194,34 @@ management access.
 
 All CCM/HSM containers use `libcluster` with a static, inventory-derived
 topology in the first release. Ansible renders each container's stable long
-node name, seed list, and distribution-port range, then mounts the common
-distribution cookie supplied by the infrastructure administrator. CCM and HSM
-must use host networking so the node names resolve and distribution connections
-are directly reachable on the flat network.
+node name, seed list, and `9100..9199` distribution-port range. The
+`cluster_pki` role creates the private, environment-scoped CA through the
+explicit bootstrap playbook, issues leaf certificates from inventory identities,
+and mounts the resulting per-node TLS material. Nodes use `inet_tls`, mutual
+certificate verification, and TLS 1.3 as defined in
+[ADR 0005](adr/0005-erlang-tls-distribution.md). CCM and HSM must use host
+networking so the node names resolve and distribution connections are directly
+reachable on the flat network.
 
-The distribution cookie authenticates cluster members but does not encrypt
-traffic. Production deployment therefore requires TLS distribution and the
-administrator-managed network controls described above. Ansible only passes
-the required settings/mounts into containers; it does not issue certificates,
-open ports, or configure DNS. On rejoin, HSM synchronizes reservations and
+The environment-scoped distribution cookie authenticates Erlang nodes only; it
+does not encrypt traffic and is not an application credential. Ansible does
+not open ports or configure DNS. `pki-renew.yml` renews eligible leaves and
+uses the documented serial restart procedure; `pki-ca-rotate.yml` uses the
+dual-trust rotation procedure. On rejoin, HSM synchronizes reservations and
 observed capacity with CCM before making offers.
 
 ## Playbooks and Safe Rollout
 
-`site.yml` applies `postgres`, CCM, and HSM roles in dependency order;
-PostgreSQL must pass readiness before CCM deployment. Prefer these explicit
-operational entry points:
+`site.yml` applies `cluster_pki`, `postgres`, CCM, and HSM roles in dependency
+order. PKI material and PostgreSQL must pass readiness before CCM deployment.
+Prefer these explicit operational entry points:
+
+- `pki-bootstrap.yml`: explicitly initialize the environment's cluster CA once
+  in the encrypted control-plane secret backend, then issue the first inventory
+  leaf certificates. It fails if a CA already exists.
+- `pki-renew.yml`: renew in-window leaf certificates and apply the serial
+  restart/rejoin checks.
+- `pki-ca-rotate.yml`: perform the explicit dual-trust CA rotation procedure.
 
 - `postgres.yml`: deploy or upgrade PostgreSQL, retain its data volume, and
   verify local readiness before CCM is changed.

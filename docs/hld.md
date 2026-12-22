@@ -18,9 +18,9 @@ as a general-purpose cloud or multi-region platform.
   Module (HSM) makes the final local decision about whether its host has
   capacity. This avoids relying solely on potentially stale central data.
 - **A fixed, declarative host fleet.** Hypervisors are not provisioned by
-  Libvirtex. CCM loads the authoritative inventory file supplied in its
-  configuration, and an HSM must authenticate and register before its host is
-  eligible for work.
+  Libvirtex. Ansible renders the `hypervisors` group as CCM bootstrap
+  configuration during deployment, and an HSM must authenticate and register
+  before its host is eligible for work.
 - **Explicit VM lifecycle.** VM creation, deletion, address management, and
   DNS updates are treated as one recoverable workflow with clear states and
   audit history.
@@ -47,7 +47,7 @@ as a general-purpose cloud or multi-region platform.
 | Command Control Module | Own the loaded inventory, desired VM state, PostgreSQL-backed layout plans, placement decisions, workflow progress, and audit trail. |
 | Hypervisor Scheduler Module | Register the host, enforce its local resource limits, and supervise its managed VMs. |
 | VM Agent | Create, observe, reconcile, and retire one VM on its assigned host. |
-| Inventory file | Defines the known hypervisors that CCM may accept and schedule onto. |
+| Ansible hypervisors group | Defines the known hypervisors that CCM may accept and schedule onto. |
 | IPAM | Allocates and releases VM addresses. |
 | Central CoreDNS Manager | CCM-supervised process that loads the authoritative managed VM record set, revision, and acknowledgements from PostgreSQL at startup, then pushes updates. |
 | Local CoreDNS Manager | An HSM-supervised child that registers at every initialization, waits for a pushed full central snapshot, and applies it to one host's CoreDNS `Corefile` and `Corefile.hosts`. |
