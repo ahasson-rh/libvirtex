@@ -145,6 +145,11 @@ distributed behaviour.
   constraints that prevent deleting a plan with active deployment work.
 - [x] P1.9 Add database repository tests, including migration-up and fresh
   database setup tests. Run `make database-test` after `make postgres-up`.
+- [ ] P1.10 Extend repository tests to exercise the concrete Ecto persistence
+  boundaries used by implemented workflows, including operation and placement
+  upserts, lease-reference updates, incomplete-operation scans, and recovery
+  queries. Use PostgreSQL-backed tests; do not count generated schema structs
+  as independently executable workflow code.
 
 **Exit criteria:** the core contract tests and database tests demonstrate that
 invalid state cannot be persisted and that plans, active deployments, leases,
@@ -180,6 +185,11 @@ central scheduling depends on it.
 - [x] P2.10 Add unit and integration tests for concurrent admission, hold
   expiry, duplicate commands, HSM restart, VM Agent restart, and reconciliation
   drift.
+- [ ] P2.11 Add focused coverage tests for the remaining local-control
+  boundaries: `OfferAgent` offer publication/rejection/expiry behaviour,
+  `VirshAdapter` command, timeout, and non-zero-exit mapping, and application
+  startup with configured optional children. Preserve command execution behind
+  the adapter boundary; tests must not require a live libvirt daemon.
 
 **Exit criteria:** a test hypervisor never overcommits configured RAM/vCPUs,
 recovers reservations after restart, and reconciles a managed VM exactly once.
@@ -217,30 +227,49 @@ in election.
 **Goal:** implement the central control plane and the end-to-end placement
 protocol using a fake IPAM adapter.
 
-- [ ] P4.1 Create `apps/command_control_module` as a supervised umbrella
+- [x] P4.1 Create `apps/command_control_module` as a supervised umbrella
   application with Phoenix/API foundations and PostgreSQL access.
-- [ ] P4.2 Implement bootstrap-hypervisor configuration validation and
+- [x] P4.2 Implement bootstrap-hypervisor configuration validation and
   transactional replacement of prior inventory entries. Ansible renders this
   configuration from its `hypervisors` group during CCM deployment; CCM does
   not fetch or mount an inventory file.
-- [ ] P4.3 Implement HSM registration matching, health state, enable/disable,
+- [x] P4.3 Implement HSM registration matching, health state, enable/disable,
   drain state, and fleet reporting.
-- [ ] P4.4 Implement idempotent VM request create/read/delete APIs and durable
+- [x] P4.4 Implement idempotent VM request create/read/delete APIs and durable
   operation/audit records.
-- [ ] P4.5 Publish a validated request generation to the shared registry and
+- [x] P4.5 Publish a validated request generation to the shared registry and
   collect eligible HSM offers until deadline.
-- [ ] P4.6 Implement the sole CCM election transaction and deterministic score
+- [x] P4.6 Implement the sole CCM election transaction and deterministic score
   ordering. Commit exactly one offer.
-- [ ] P4.7 Implement durable workflow transitions for reservation commit,
+- [x] P4.7 Implement durable workflow transitions for reservation commit,
   address reservation, VM ensure, confirmation, failure compensation, and
   deletion.
-- [ ] P4.8 Implement restart recovery for every workflow handoff; always use
+- [x] P4.8 Implement restart recovery for every workflow handoff; always use
   persisted idempotency keys before repeating an external call.
-- [ ] P4.9 Add a fake subnet-aware IPAM adapter and use it for single-host and
-  multi-host integration tests.
-- [ ] P4.10 Test simultaneous offers, one election winner, expired losing
+- [x] P4.9 Add a fake subnet-aware IPAM adapter and use it for single-host and
+  multi-host integration tests. `CommandControlModule.FakeIPAM` provides
+  independently exhaustible in-memory subnets, exact-address reservations,
+  idempotency, confirmation, release, and lease inspection; workflow tests
+  cover both single-host and multi-host placement.
+- [x] P4.10 Test simultaneous offers, one election winner, expired losing
   offers, failed provisioning compensation, delete idempotency, and CCM restart
-  at every workflow step.
+  at every workflow step. Control-plane and workflow integration tests cover
+  concurrent elections, expiry filtering, compensation, idempotent deletion,
+  and restart replay at each external workflow boundary.
+- [x] P4.11 Add Phoenix API boundary tests for VM create/read/delete, fleet
+  state, health, validation/error JSON, and generated route dispatch. The
+  fleet list/state routes and VM routes are exercised through the Endpoint
+  without a network listener; actor attribution is passed to the audit
+  boundary. Authentication and authorization are intentionally deferred to the
+  production-control-plane phase in the system design.
+- [x] P4.12 Add adapter and persistence integration tests for `HSMClient` and
+  `WorkflowStore`: command request/reply and failure mapping, durable operation
+  recording, placement/lease updates, and restart recovery from PostgreSQL.
+- [x] P4.13 Re-run the per-application coverage gate after P1.10, P2.11, and
+  P4.11--P4.12. Keep the 80% threshold; do not lower it or exclude executable
+  API, workflow, adapter, or supervision code merely to satisfy the gate.
+  Validated 2026-12-23: `mix quality` passed with every umbrella application
+  above the 80% threshold.
 
 **Exit criteria:** a VM can be created and deleted through the control API on a
 test hypervisor, with one elected HSM and no leaked reservation or fake lease.

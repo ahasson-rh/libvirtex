@@ -4,11 +4,11 @@ defmodule LibvirtexCore.VMLifecycle do
   alias LibvirtexCore.{Error, Domain.VMRequest}
 
   @transitions %{
-    requested: [:placing, :failed],
-    placing: [:reserved, :failed],
-    reserved: [:ip_reserved, :failed],
-    ip_reserved: [:provisioning, :failed],
-    provisioning: [:running, :failed],
+    requested: [:placing, :deleting, :failed],
+    placing: [:reserved, :deleting, :failed],
+    reserved: [:ip_reserved, :deleting, :failed],
+    ip_reserved: [:provisioning, :deleting, :failed],
+    provisioning: [:running, :deleting, :failed],
     running: [:unknown, :deleting],
     unknown: [:running, :deleting],
     deleting: [:absent],

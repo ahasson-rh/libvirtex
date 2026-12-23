@@ -28,9 +28,12 @@ defmodule CommandControlModule.MixProject do
   defp deps do
     [
       {:libvirtex_core, in_umbrella: true},
+      {:libvirtex_cluster, in_umbrella: true},
+      {:hypervisor_scheduler_module, in_umbrella: true},
       {:ecto_sql, "~> 3.13"},
       {:postgrex, ">= 0.0.0"},
-      {:jason, "~> 1.4"}
+      {:jason, "~> 1.4"},
+      {:phoenix, "~> 1.8"}
     ]
   end
 end

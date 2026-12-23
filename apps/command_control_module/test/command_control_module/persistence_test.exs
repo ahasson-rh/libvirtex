@@ -5,8 +5,11 @@ defmodule CommandControlModule.PersistenceTest do
     Environment,
     Hypervisor,
     InventorySnapshot,
+    Operation,
     PlanDeployment,
-    VMLayoutPlan
+    VMLayoutPlan,
+    VMPlacement,
+    VMRequest
   }
 
   test "changesets validate durable identities before persistence" do
@@ -57,5 +60,43 @@ defmodule CommandControlModule.PersistenceTest do
       })
 
     refute deployment.valid?
+  end
+
+  test "VM request and operation changesets protect idempotent workflow identities" do
+    request =
+      VMRequest.changeset(%VMRequest{}, %{
+        id: Ecto.UUID.generate(),
+        idempotency_key: "create-vm-1",
+        role: "worker",
+        ram_bytes: 1_024,
+        vcpus: 1,
+        desired_state: "running",
+        lifecycle_state: "requested"
+      })
+
+    assert request.valid?
+
+    operation =
+      Operation.changeset(%Operation{}, %{
+        id: Ecto.UUID.generate(),
+        idempotency_key: "create-vm-1:publish",
+        step: "publish",
+        state: "completed",
+        retry_count: 0
+      })
+
+    assert operation.valid?
+
+    assert VMPlacement.changeset(%VMPlacement{}, %{
+             id: Ecto.UUID.generate(),
+             vm_request_id: Ecto.UUID.generate(),
+             hypervisor_key: "hv-01",
+             reservation_id: "reservation-1",
+             generation: 1,
+             state: "elected"
+           }).valid?
+
+    refute VMRequest.changeset(%VMRequest{}, %{id: Ecto.UUID.generate()}).valid?
+    refute Operation.changeset(%Operation{}, %{id: Ecto.UUID.generate(), retry_count: -1}).valid?
   end
 end

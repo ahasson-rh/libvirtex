@@ -26,6 +26,6 @@ defmodule HypervisorSchedulerModule.MixProject do
 
   # Run "mix help deps" to learn about dependencies.
   defp deps do
-    [{:libvirtex_core, in_umbrella: true}]
+    [{:libvirtex_core, in_umbrella: true}, {:libvirtex_cluster, in_umbrella: true}]
   end
 end

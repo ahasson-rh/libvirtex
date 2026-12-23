@@ -19,6 +19,10 @@ defmodule HypervisorSchedulerModule.Scheduler do
   def report_observed_usage(server, usage), do: GenServer.cast(server, {:observed_usage, usage})
   def register(server), do: GenServer.call(server, :register)
   def ensure_vm(server, key, record), do: GenServer.call(server, {:ensure_vm, key, record})
+
+  def ensure_command(server, key, command),
+    do: GenServer.call(server, {:ensure_command, key, command})
+
   def delete_vm(server, key, record), do: GenServer.call(server, {:delete_vm, key, record})
   def reconcile_vm(server, key, record), do: GenServer.call(server, {:reconcile_vm, key, record})
 
@@ -75,6 +79,23 @@ defmodule HypervisorSchedulerModule.Scheduler do
       reply_once(state, {:ensure_vm, key}, record, fn ->
         ensure_record(state, %{record | desired: :running})
       end)
+
+  def handle_call({:ensure_command, key, command}, _from, state) do
+    with {:ok, command} <- LibvirtexCore.Domain.EnsureVMCommand.new(command) do
+      record = %{
+        vm_id: command.vm_id,
+        generation: command.generation,
+        desired: command.desired,
+        domain_spec: command.domain_spec,
+        reservation_id: command.reservation_id,
+        lease_ref: command.lease_ref
+      }
+
+      reply_once(state, {:ensure_vm, key}, record, fn -> ensure_record(state, record) end)
+    else
+      {:error, error} -> {:reply, {:error, error}, state}
+    end
+  end
 
   def handle_call({:delete_vm, key, record}, _from, state),
     do:

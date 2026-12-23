@@ -30,6 +30,7 @@ defmodule LibvirtexCluster.RegistryTest do
     assert :ok = Registry.publish(registry, request)
     assert_receive {:libvirtex_cluster, {:published, ^request}}
     assert :ok = Registry.offer(registry, key, offer)
+    assert {:ok, [^offer]} = Registry.offers(registry, key)
     assert {:ok, elected} = Registry.elect(registry, key, "hsm-1")
     assert elected.state == :elected
     assert elected.elected_hsm_id == "hsm-1"

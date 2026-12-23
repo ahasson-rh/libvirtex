@@ -12,6 +12,11 @@ import Config
 config :command_control_module,
   ecto_repos: [CommandControlModule.Repo]
 
+config :command_control_module, CommandControlModule.Endpoint,
+  url: [host: "localhost"],
+  render_errors: [formats: [json: CommandControlModule.ErrorJSON], layout: false],
+  server: false
+
 config :command_control_module, CommandControlModule.Repo,
   url:
     System.get_env(
@@ -19,6 +24,10 @@ config :command_control_module, CommandControlModule.Repo,
       "postgresql://libvirtex:libvirtex_dev_password@127.0.0.1:54329/libvirtex_dev"
     ),
   pool_size: 5
+
+if config_env() == :test do
+  config :logger, level: :warning
+end
 
 # Sample configuration:
 #

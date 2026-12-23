@@ -143,3 +143,37 @@ defmodule LibvirtexCore.Domain.IPAMAttempt do
     :provider_error_category
   ]
 end
+
+defmodule LibvirtexCore.Domain.EnsureVMCommand do
+  @moduledoc "The generation-safe CCM-to-HSM VM reconciliation command."
+  @enforce_keys [
+    :vm_id,
+    :generation,
+    :hypervisor_id,
+    :reservation_id,
+    :lease_ref,
+    :desired,
+    :domain_spec
+  ]
+  defstruct [
+    :vm_id,
+    :generation,
+    :hypervisor_id,
+    :reservation_id,
+    :lease_ref,
+    :desired,
+    :domain_spec
+  ]
+
+  def new(attributes) when is_map(attributes) do
+    command = struct(__MODULE__, attributes)
+
+    if is_binary(command.vm_id) and is_integer(command.generation) and command.generation > 0 and
+         is_binary(command.hypervisor_id) and is_binary(command.reservation_id) and
+         command.desired in [:running, :absent] and is_map(command.domain_spec) do
+      {:ok, command}
+    else
+      {:error, LibvirtexCore.Error.new(:validation, "invalid ensure VM command")}
+    end
+  end
+end

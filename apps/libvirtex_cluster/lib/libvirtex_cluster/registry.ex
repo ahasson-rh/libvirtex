@@ -21,6 +21,9 @@ defmodule LibvirtexCluster.Registry do
   def offer(server \\ __MODULE__, request_key, offer),
     do: call(server, {:offer, request_key, offer})
 
+  @doc "Returns every offer recorded for a request generation through the registry boundary."
+  def offers(server \\ __MODULE__, request_key), do: call(server, {:offers, request_key})
+
   def elect(server \\ __MODULE__, request_key, hsm_id),
     do: call(server, {:elect, request_key, hsm_id})
 
@@ -78,6 +81,25 @@ defmodule LibvirtexCluster.Registry do
         offer,
         :offered
       )
+
+  def handle_call({:offers, request_key}, _from, state) do
+    result =
+      :mnesia.transaction(fn ->
+        :mnesia.foldl(
+          fn
+            {:offers, {^request_key, _hsm_id}, offer}, offers -> [offer | offers]
+            _, offers -> offers
+          end,
+          [],
+          :offers
+        )
+      end)
+
+    case result do
+      {:atomic, offers} -> {:reply, {:ok, offers}, state}
+      {:aborted, reason} -> {:reply, {:error, unavailable(reason)}, state}
+    end
+  end
 
   def handle_call({:place, placement}, _from, state),
     do: transaction(state, :placements, field(placement, :vm_request_id), placement, :placed)

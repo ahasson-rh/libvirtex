@@ -142,3 +142,165 @@ defmodule CommandControlModule.Persistence.PlanDeployment do
     |> foreign_key_constraint(:plan_id)
   end
 end
+
+defmodule CommandControlModule.Persistence.VMRequest do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  @primary_key {:id, Ecto.UUID, autogenerate: false}
+  schema "vm_requests" do
+    field(:idempotency_key, :string)
+    field(:workload_id, :string)
+    field(:role, :string)
+    field(:ram_bytes, :integer)
+    field(:vcpus, :integer)
+    field(:desired_state, :string)
+    field(:lifecycle_state, :string)
+    field(:network, :map)
+    field(:image, :map)
+    field(:failure, :map)
+    timestamps(type: :utc_datetime_usec)
+  end
+
+  def changeset(request, attributes) do
+    request
+    |> cast(attributes, [
+      :id,
+      :idempotency_key,
+      :workload_id,
+      :role,
+      :ram_bytes,
+      :vcpus,
+      :desired_state,
+      :lifecycle_state,
+      :network,
+      :image,
+      :failure
+    ])
+    |> validate_required([
+      :id,
+      :idempotency_key,
+      :role,
+      :ram_bytes,
+      :vcpus,
+      :desired_state,
+      :lifecycle_state
+    ])
+    |> validate_number(:ram_bytes, greater_than: 0)
+    |> validate_number(:vcpus, greater_than: 0)
+    |> validate_inclusion(:role, ["master", "worker", "infra"])
+    |> validate_inclusion(:desired_state, ["running", "absent"])
+    |> validate_inclusion(
+      :lifecycle_state,
+      Enum.map(
+        ~w(requested placing reserved ip_reserved provisioning running unknown deleting absent failed),
+        & &1
+      )
+    )
+    |> unique_constraint(:idempotency_key, name: :vm_requests_idempotency_key_index)
+  end
+end
+
+defmodule CommandControlModule.Persistence.Operation do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  @primary_key {:id, Ecto.UUID, autogenerate: false}
+  schema "operations" do
+    belongs_to(:vm_request, CommandControlModule.Persistence.VMRequest, type: Ecto.UUID)
+    field(:idempotency_key, :string)
+    field(:step, :string)
+    field(:state, :string)
+    field(:retry_count, :integer, default: 0)
+    field(:error, :map)
+    timestamps(type: :utc_datetime_usec)
+  end
+
+  def changeset(operation, attributes) do
+    operation
+    |> cast(attributes, [
+      :id,
+      :vm_request_id,
+      :idempotency_key,
+      :step,
+      :state,
+      :retry_count,
+      :error
+    ])
+    |> validate_required([:id, :idempotency_key, :step, :state])
+    |> validate_number(:retry_count, greater_than_or_equal_to: 0)
+    |> validate_inclusion(:state, ["pending", "running", "completed", "failed"])
+    |> unique_constraint(:idempotency_key, name: :operations_idempotency_key_index)
+    |> foreign_key_constraint(:vm_request_id)
+  end
+end
+
+defmodule CommandControlModule.Persistence.VMPlacement do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  @primary_key {:id, Ecto.UUID, autogenerate: false}
+  schema "vm_placements" do
+    belongs_to(:vm_request, CommandControlModule.Persistence.VMRequest, type: Ecto.UUID)
+    field(:hypervisor_key, :string)
+    field(:reservation_id, :string)
+    field(:generation, :integer)
+    field(:lease_ref, :string)
+    field(:state, :string)
+    timestamps(type: :utc_datetime_usec)
+  end
+
+  def changeset(placement, attributes) do
+    placement
+    |> cast(attributes, [
+      :id,
+      :vm_request_id,
+      :hypervisor_key,
+      :reservation_id,
+      :generation,
+      :lease_ref,
+      :state
+    ])
+    |> validate_required([
+      :id,
+      :vm_request_id,
+      :hypervisor_key,
+      :reservation_id,
+      :generation,
+      :state
+    ])
+    |> validate_number(:generation, greater_than: 0)
+    |> validate_inclusion(:state, [
+      "elected",
+      "reserved",
+      "provisioning",
+      "running",
+      "deleting",
+      "absent",
+      "failed"
+    ])
+    |> unique_constraint(:vm_request_id, name: :vm_placements_vm_request_id_index)
+    |> foreign_key_constraint(:vm_request_id)
+  end
+end
+
+defmodule CommandControlModule.Persistence.OperatorAudit do
+  use Ecto.Schema
+  import Ecto.Changeset
+
+  @primary_key {:id, Ecto.UUID, autogenerate: false}
+  schema "operator_audits" do
+    field(:actor, :string)
+    field(:action, :string)
+    field(:subject_type, :string)
+    field(:subject_id, Ecto.UUID)
+    field(:details, :map, default: %{})
+    timestamps(type: :utc_datetime_usec, updated_at: false)
+  end
+
+  def changeset(audit, attributes) do
+    audit
+    |> cast(attributes, [:id, :actor, :action, :subject_type, :subject_id, :details])
+    |> validate_required([:id, :actor, :action, :subject_type])
+  end
+end
